@@ -9,8 +9,6 @@ export type ChallengeStatus = 'pending_charge' | 'active' | 'settling' | 'settle
 
 export type DayStatus = 'locked' | 'pending' | 'completed' | 'forfeited'
 
-export type SettlementStatus = 'pending' | 'settled' | 'none'
-
 export type RoutineExercise = {
   exerciseType: ExerciseType
   customGesture?: CustomGesture | null
@@ -23,14 +21,14 @@ export type ChallengeConfig = {
   customGesture: CustomGesture | null
   targetReps: number
   targetSets: number
-  dailyStakeAmount: number // whole USD dollars
+  dailyStakeAmount: number // lamports
   totalDays: number
 }
 
 export type ChallengePlan = ChallengeConfig & {
   id: string
   userId: string
-  totalCommitmentAmount: number // whole USD dollars
+  totalCommitmentAmount: number // lamports
   timezone: string
   createdAt: string
 }

@@ -1,24 +1,35 @@
 ---
 inclusion: auto
 name: architecture
-description: App architecture for Habit-Stakes — client/server split, where vision, Kelviq, and auth logic live
+description: App architecture for Habit-Stakes — client/server split, where vision, Solana escrow, and auth logic live
 ---
 
 # Architecture
 
-Habit-Stakes is a TanStack Start (React 19 + Vite + Nitro) app deployed to Vercel serverless, with Neon Postgres via Drizzle.
+Habit-Stakes is a TanStack Start (React 19 + Vite + Nitro) app deployed to Vercel serverless, with
+Postgres via Drizzle and a Solana program (`solana/`) that holds the stakes.
 
-Two trust domains:
+Three trust domains:
 
-- **Client (`src/lib/vision`, routes, components):** camera capture + MediaPipe rep counting + UI. The client only _proposes_ a completion; the server decides.
-- **Server (`src/lib/server`, `src/lib/kelviq`, `src/lib/auth`, API routes):** Better Auth, Kelviq checkout/webhooks/refund, day-window math, settlement sweep, persistence.
+- **Client (`src/lib/vision`, routes, components, `src/lib/escrow/phantom.ts`):** camera capture,
+  MediaPipe rep counting, UI, and Phantom signing. The client only _proposes_ a completion.
+- **Server (`src/lib/server`, `src/lib/escrow/escrow.server.ts`, `src/lib/auth`):** Better Auth,
+  day-window math, workout validation, and the **verifier** key that records completed days
+  on-chain. The verifier secret never leaves the server.
+- **Program (`solana/programs/habit-stakes-escrow`):** holds each challenge's SOL, pays completed
+  days to the user on `claim`, sends lapsed days to the treasury on `forfeit_day`.
 
-Money state lives in Postgres, never `localStorage`. All money is whole USD dollars internally; Kelviq calls convert to cents (×100).
+The chain is the source of truth for money. Amounts are lamports everywhere in code.
 
 Key flows:
 
-- Setup → `createChallenge` server fn → Kelviq one-time checkout → `checkout.completed` webhook activates the challenge and opens Day 1.
-- Daily → `completeDay` server fn validates the open window (server UTC + pinned TZ) and marks the day `completed`.
-- End → Vercel Cron (`/api/cron/settle`) sweeps resolved challenges and issues one idempotent refund of the won-back balance.
+- Setup → `createChallenge` builds the deposit transaction → Phantom signs → `submitDeposit` adds
+  the verifier signature, submits, and activates the challenge.
+- Daily → `completeDay` validates the window and reps, then `record_completion` on-chain, then the
+  database.
+- Dashboard → reads the escrow account, sweeps lapsed days with `forfeit_day`; the user claims and
+  closes from Phantom. There is no cron.
 
-Pure, unit-tested domain logic lives in `src/lib/challenge` (math, windows, state, settlement) and `src/lib/vision` (geometry, rep-counter, liveness). The server layer adapts these to Drizzle rows.
+Instruction and account encoding is hand-written in `src/lib/escrow/codec.ts` (no IDL dependency).
+If you change the program's accounts, instructions, or error order, update the codec and its
+tests in the same change.

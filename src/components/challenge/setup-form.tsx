@@ -2,10 +2,14 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
+import { useNavigate } from '@tanstack/react-router'
 import { createChallenge } from '#/lib/server/challenges'
 import { CUSTOM_GESTURE_LABELS } from '#/lib/challenge'
 import type { CustomGesture, ExerciseType } from '#/lib/challenge'
-import { formatUSD } from '#/lib/format'
+import { formatSol, shortAddress } from '#/lib/format'
+import { depositWithPhantom } from '#/lib/escrow/deposit-client'
+import { PHANTOM_INSTALL_URL, usePhantomWallet } from '#/lib/escrow/phantom'
+import { DevnetNotice } from './escrow-panel'
 import { Button } from '#/components/ui/button'
 import { Label } from '#/components/ui/label'
 import { Input } from '#/components/ui/input'
@@ -22,7 +26,11 @@ const DURATION_PRESETS = [
   { label: '12 Months', days: 365, subtitle: '1 Year', badge: 'Fit Body Guarantee' },
 ]
 
-const STAKE_PRESETS = [5, 10, 20, 50]
+const STAKE_PRESETS = [0.05, 0.1, 0.25, 0.5] // SOL per day
+
+function formatSolAmount(sol: number): string {
+  return formatSol(Math.round((Number.isFinite(sol) ? sol : 0) * 1_000_000_000))
+}
 
 const exerciseItemSchema = z.object({
   enabled: z.boolean(),
@@ -35,7 +43,10 @@ const exerciseItemSchema = z.object({
 const setupSchema = z
   .object({
     totalDays: z.number().int().min(1).max(365),
-    dailyStakeAmount: z.number().int().min(1).max(10_000),
+    dailyStakeSol: z
+      .number({ error: 'Enter a daily stake in SOL.' })
+      .min(0.01, 'Stake at least 0.01 SOL per day.')
+      .max(1_000, 'Stake at most 1,000 SOL per day.'),
     exercises: z.array(exerciseItemSchema),
     startDayOffset: z.enum(['0', '1']).transform((value) => (value === '1' ? 1 : 0)),
   })
@@ -53,6 +64,8 @@ export function SetupForm() {
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [isDrawerOpen, setIsDrawerOpen] = useState(false)
   const late = new Date().getHours() >= LATE_HOUR
+  const navigate = useNavigate()
+  const wallet = usePhantomWallet()
 
   const {
     register,
@@ -64,7 +77,7 @@ export function SetupForm() {
     resolver: zodResolver(setupSchema),
     defaultValues: {
       totalDays: 30,
-      dailyStakeAmount: 10,
+      dailyStakeSol: 0.1,
       startDayOffset: late ? '1' : '0',
       exercises: EXERCISE_CATALOG.map((item) => ({
         enabled: item.type === 'push_up' || item.type === 'leg_raise',
@@ -77,7 +90,7 @@ export function SetupForm() {
   })
 
   const totalDays = watch('totalDays') || 30
-  const dailyStake = watch('dailyStakeAmount') || 10
+  const dailyStake = watch('dailyStakeSol') || 0
   const exercises = watch('exercises')
   const total = dailyStake * totalDays
 
@@ -139,28 +152,34 @@ export function SetupForm() {
 
     try {
       localStorage.setItem('stakefit:active-routine', JSON.stringify(selectedExercises))
-    } catch {
-      // ignore
+    } catch (error) {
+      console.error('[setup] could not cache the routine locally:', error)
+    }
+
+    const walletAddress = wallet.address ?? (await wallet.connect())
+    if (!walletAddress) {
+      setSubmitError('Connect Phantom to deposit your stake.')
+      return
     }
 
     try {
-      const result = await createChallenge({
+      const prepared = await createChallenge({
         data: {
           exercises: selectedExercises,
-          exerciseType: selectedExercises[0].exerciseType,
-          customGesture: selectedExercises[0].customGesture ?? null,
-          targetSets: selectedExercises.reduce((sum, e) => sum + e.targetSets, 0),
-          targetReps: selectedExercises[0].targetReps,
-          dailyStakeAmount: values.dailyStakeAmount,
+          dailyStakeSol: values.dailyStakeSol,
           totalDays: values.totalDays,
           startDayOffset: values.startDayOffset === 1 ? 1 : 0,
           timezone,
+          walletAddress,
         },
       })
-      window.location.href = result.checkoutUrl
+      await depositWithPhantom(prepared)
+      void navigate({ to: '/dashboard' })
     } catch (error) {
-      console.error('[setup] createChallenge failed:', error)
-      setSubmitError((error as Error).message)
+      console.error('[setup] deposit failed:', error)
+      setSubmitError(
+        `${(error as Error).message} Your challenge is saved; you can finish the deposit from the dashboard.`,
+      )
     }
   }
 
@@ -180,12 +199,12 @@ export function SetupForm() {
         <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold text-[#5a6678]">
           <span className="font-bold text-[#0d1b2a]">{totalDays}d</span>
           <span>/</span>
-          <span className="font-bold text-[#2b66f2]">{formatUSD(dailyStake)}/day</span>
+          <span className="font-bold text-[#2b66f2]">{formatSolAmount(dailyStake)}/day</span>
           <span>/</span>
           <span className="font-bold text-[#0d1b2a]">{activeExercises.length} movements</span>
           <span>/</span>
           <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800">
-            Pot: {formatUSD(total)}
+            Pot: {formatSolAmount(total)}
           </span>
         </div>
       </div>
@@ -296,7 +315,7 @@ export function SetupForm() {
               </div>
             </div>
             <span className="shrink-0 rounded-full bg-[#2b66f2]/10 px-3 py-1 font-mono text-xs font-bold text-[#2b66f2]">
-              {formatUSD(dailyStake)} / day
+              {formatSolAmount(dailyStake)} / day
             </span>
           </div>
 
@@ -309,7 +328,7 @@ export function SetupForm() {
               <button
                 key={val}
                 type="button"
-                onClick={() => setValue('dailyStakeAmount', val, { shouldValidate: true })}
+                onClick={() => setValue('dailyStakeSol', val, { shouldValidate: true })}
                 className={cn(
                   'rounded-xl px-4 py-2 font-mono text-xs sm:text-sm font-bold transition-all cursor-pointer active:scale-95',
                   dailyStake === val
@@ -317,7 +336,7 @@ export function SetupForm() {
                     : 'border border-[#0d1b2a14] bg-white/70 hover:bg-white text-[#0d1b2a] hover:border-[#0d1b2a24]',
                 )}
               >
-                ${val}
+                {val} SOL
               </button>
             ))}
 
@@ -326,25 +345,24 @@ export function SetupForm() {
                 Custom:
               </span>
               <div className="relative flex items-center w-28">
-                <span className="absolute left-2.5 text-xs font-bold text-[#5a6678] pointer-events-none">
-                  $
-                </span>
                 <Input
                   id="dailyStakeInput"
                   type="number"
-                  min={1}
-                  max={10000}
+                  min={0.01}
+                  max={1000}
+                  step={0.01}
                   placeholder="Amount"
-                  className="h-8.5 pl-6 pr-2 text-center text-xs font-mono font-bold bg-white border-[#0d1b2a18] rounded-xl focus:border-[#2b66f2]"
-                  {...register('dailyStakeAmount', { valueAsNumber: true })}
+                  aria-label="Daily stake in SOL"
+                  className="h-8.5 px-2 text-center text-xs font-mono font-bold bg-white border-[#0d1b2a18] rounded-xl focus:border-[#2b66f2]"
+                  {...register('dailyStakeSol', { valueAsNumber: true })}
                 />
               </div>
-              <span className="text-xs font-semibold text-[#5a6678]">/ day</span>
+              <span className="text-xs font-semibold text-[#5a6678]">SOL / day</span>
             </div>
           </div>
-          {errors.dailyStakeAmount ? (
+          {errors.dailyStakeSol ? (
             <p role="alert" className="text-xs font-semibold text-rose-600">
-              {errors.dailyStakeAmount.message}
+              {errors.dailyStakeSol.message}
             </p>
           ) : null}
         </section>
@@ -521,23 +539,23 @@ export function SetupForm() {
               </h2>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-              <ShieldCheck className="size-3.5" /> 100% Refundable
+              <ShieldCheck className="size-3.5" /> On-chain escrow
             </div>
           </div>
 
           {/* User-Requested Exact Statement */}
           <div className="rounded-2xl border border-[#0d1b2a14] bg-white/70 p-4 sm:p-5 space-y-2.5 shadow-2xs">
             <p className="text-sm sm:text-base font-bold text-[#0d1b2a] leading-relaxed">
-              You are betting{' '}
-              <span className="font-mono text-[#2b66f2]">{formatUSD(dailyStake)}</span> daily for{' '}
-              <span className="font-mono text-[#2b66f2]">{totalDays} days</span>. Each day you fail
-              to record yourself doing your exercises, you will lose{' '}
-              <span className="font-mono text-rose-600">{formatUSD(dailyStake)}</span>. All the
-              amounts you earn will get refunded to you at the end of{' '}
+              You are staking{' '}
+              <span className="font-mono text-[#2b66f2]">{formatSolAmount(dailyStake)}</span> daily
+              for{' '}
               <span className="text-[#0d1b2a] underline decoration-[#2b66f2] underline-offset-4">
                 {durationLabel}
               </span>
-              .
+              . Each day you complete on camera, you can claim that day&apos;s stake back to your
+              wallet. Each day you miss, its{' '}
+              <span className="font-mono text-rose-600">{formatSolAmount(dailyStake)}</span> goes to
+              the treasury.
             </p>
 
             {/* Daily Exercise Sequence */}
@@ -566,18 +584,18 @@ export function SetupForm() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 p-4 sm:p-5">
             <div>
               <span className="text-[0.7rem] font-bold uppercase tracking-wider text-emerald-800">
-                Total Upfront Deposit (Refundable Escrow)
+                Total deposit into the escrow program
               </span>
               <p className="mt-0.5 font-mono text-2xl sm:text-3xl font-extrabold text-[#0d1b2a]">
-                {formatUSD(total)}
+                {formatSolAmount(total)}
               </p>
               <p className="text-[0.72rem] text-emerald-800 mt-0.5">
-                {formatUSD(dailyStake)} × {totalDays} days in secure vault. 100% refunded when you
-                honor your commitment.
+                {formatSolAmount(dailyStake)} × {totalDays} days, held by a Solana program, not by
+                us. Our server records each completed day; the program pays it back when you claim.
               </p>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 shrink-0">
-              <Check className="size-4" /> 100% Money-Back Guarantee
+              <Check className="size-4" /> Claim daily
             </div>
           </div>
 
@@ -613,24 +631,44 @@ export function SetupForm() {
             ) : null}
           </div>
 
-          {submitError ? (
+          <DevnetNotice />
+
+          <p className="text-xs font-medium text-[#5a6678]">
+            {wallet.address ? (
+              <>Depositing from Phantom wallet {shortAddress(wallet.address)}.</>
+            ) : wallet.available ? (
+              'Phantom will ask you to connect, then to approve the deposit.'
+            ) : (
+              <>
+                Phantom is not installed.{' '}
+                <a href={PHANTOM_INSTALL_URL} target="_blank" rel="noreferrer" className="font-bold underline">
+                  Install Phantom
+                </a>{' '}
+                to deposit.
+              </>
+            )}
+          </p>
+
+          {submitError || wallet.error ? (
             <p
               role="alert"
               className="rounded-2xl border border-rose-500/20 bg-rose-50 p-3.5 text-center text-xs font-semibold text-rose-700"
             >
-              {submitError}
+              {submitError ?? wallet.error}
             </p>
           ) : null}
 
-          {/* Checkout CTA */}
           <Button
             type="submit"
             variant="primary"
             size="lg"
             className="w-full py-4 text-base shadow-sm flex items-center justify-center gap-2 font-bold cursor-pointer"
-            disabled={isSubmitting || activeExercises.length === 0}
+            disabled={isSubmitting || activeExercises.length === 0 || !wallet.available}
           >
-            Lock In Commitment & Deposit {formatUSD(total)} <ArrowRight className="size-4" />
+            {isSubmitting
+              ? 'Waiting for Phantom…'
+              : `Lock in and deposit ${formatSolAmount(total)}`}{' '}
+            <ArrowRight className="size-4" />
           </Button>
         </section>
       </form>

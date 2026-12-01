@@ -3,9 +3,10 @@ import { useState } from 'react'
 import type { DashboardView } from '#/lib/server/challenges'
 import { EXERCISE_LABELS, CUSTOM_GESTURE_LABELS } from '#/lib/challenge'
 import type { CustomGesture, ExerciseType, RoutineExercise } from '#/lib/challenge'
-import { formatUSD } from '#/lib/format'
-import { startChallengeCheckout, updateRoutine } from '#/lib/server/challenges'
+import { formatSol } from '#/lib/format'
+import { updateRoutine } from '#/lib/server/challenges'
 import { MoneySummary } from './money-summary'
+import { EscrowPanel, PendingDepositCard } from './escrow-panel'
 import { ChallengeCalendar } from './challenge-calendar'
 import { ExerciseDrawer, EXERCISE_CATALOG } from './exercise-drawer'
 import type { CatalogExerciseItem } from './exercise-drawer'
@@ -26,12 +27,12 @@ import { cn } from '#/lib/utils'
 
 export function DashboardView({
   data,
-  confirmingPayment = false,
+  onRefresh,
 }: {
   data: DashboardView
-  confirmingPayment?: boolean
+  onRefresh: () => void
 }) {
-  const { challenge, days, totals } = data
+  const { challenge, days, totals, escrow } = data
 
   const [currentRoutine, setCurrentRoutine] = useState<RoutineExercise[]>(() => {
     if (challenge?.routine && challenge.routine.length > 0) {
@@ -168,13 +169,13 @@ export function DashboardView({
                 </span>
               ))}
               <span className="text-xs font-medium text-[#5a6678] ml-1">
-                · {challenge.totalDays} days · {formatUSD(challenge.dailyStakeAmount)}/day
+                · {challenge.totalDays} days · {formatSol(challenge.dailyStakeLamports)}/day
               </span>
             </div>
           ) : (
             <p className="mt-1 text-sm font-medium text-[#5a6678]">
               {challenge.targetSets} sets × {challenge.targetReps} reps · {challenge.totalDays} days
-              · {formatUSD(challenge.dailyStakeAmount)}/day
+              · {formatSol(challenge.dailyStakeLamports)}/day
             </p>
           )}
         </div>
@@ -205,49 +206,22 @@ export function DashboardView({
         ) : null}
       </Card>
 
-      {challenge.status === 'pending_charge' ? (
-        <Card className="border-amber-200 bg-amber-50 p-5 text-amber-900">
-          <p className="text-sm font-bold">
-            {confirmingPayment ? 'Confirming your payment…' : 'Payment not completed.'}
-          </p>
-          <p className="mt-1 text-xs text-amber-800/80">
-            {confirmingPayment
-              ? 'Confirming your deposit. This page refreshes automatically once confirmed.'
-              : challenge.kelviqCheckoutUrl
-                ? 'Your challenge is saved. Finish the checkout to open Day 1.'
-                : 'Your challenge is saved, but the payment link was not created.'}
-          </p>
-          {!confirmingPayment && challenge.kelviqCheckoutUrl ? (
-            <a
-              href={challenge.kelviqCheckoutUrl}
-              className={buttonStyles({ variant: 'primary', className: 'w-full mt-4' })}
-            >
-              Resume checkout
-            </a>
-          ) : null}
-          {!confirmingPayment && !challenge.kelviqCheckoutUrl ? <RetryPaymentButton /> : null}
-        </Card>
-      ) : null}
+      {challenge.status === 'pending_charge' ? <PendingDepositCard onFunded={onRefresh} /> : null}
 
-      <MoneySummary totals={totals} challenge={challenge} />
+      <MoneySummary totals={totals} challenge={challenge} escrow={escrow} />
 
-      {challenge.status === 'settling' ? (
-        <Card className="border-blue-200 bg-blue-50 p-5 text-blue-900">
-          <p className="text-sm font-bold">Settling your refund…</p>
-          <p className="mt-1 text-xs text-blue-800">
-            Secure escrow is issuing your automated refund. This page will update shortly.
-          </p>
-        </Card>
+      {challenge.status === 'active' && escrow ? (
+        <EscrowPanel escrow={escrow} walletAddress={challenge.walletAddress} onChanged={onRefresh} />
       ) : null}
 
       {challenge.status === 'settled' ? (
         <div className="space-y-4">
           <Card className="border-emerald-200 bg-emerald-50 p-5 text-emerald-900">
-            <p className="text-sm font-bold">Challenge settled.</p>
+            <p className="text-sm font-bold">Challenge closed.</p>
             <p className="mt-1 text-xs text-emerald-800">
               {totals.wonBackBalance > 0
-                ? `${formatUSD(totals.wonBackBalance)} won back has been refunded to your original payment card.`
-                : 'No days were completed, so no refund was issued.'}
+                ? `You won back ${formatSol(totals.wonBackBalance)} to your wallet.`
+                : 'No days were completed, so nothing was won back.'}
             </p>
           </Card>
           <Link
@@ -260,7 +234,7 @@ export function DashboardView({
       ) : null}
 
       {/* User Requested: Interactive Calendar Component with Month Turners & Status on each day */}
-      <ChallengeCalendar days={days} dailyStakeAmount={challenge.dailyStakeAmount} />
+      <ChallengeCalendar days={days} dailyStakeLamports={challenge.dailyStakeLamports} />
 
       {/* User Requested: Below calendar show the set of exercises chosen with Edit option */}
       <Card className="p-6 sm:p-7 space-y-4">
@@ -360,47 +334,14 @@ export function DashboardView({
   )
 }
 
-function RetryPaymentButton() {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  async function retry() {
-    setBusy(true)
-    setError(null)
-    try {
-      const result = await startChallengeCheckout()
-      window.location.assign(result.checkoutUrl)
-    } catch (cause) {
-      console.error('[dashboard] retry checkout failed:', cause)
-      setError((cause as Error).message)
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-2">
-      <Button variant="secondary" className="w-full" onClick={() => void retry()} disabled={busy}>
-        {busy ? 'Creating payment link…' : 'Retry payment link'}
-      </Button>
-      {error ? (
-        <p role="alert" className="field-error">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
 function statusLabel(status: string): string {
   switch (status) {
     case 'pending_charge':
-      return 'Payment pending'
+      return 'Deposit pending'
     case 'active':
       return 'In progress'
-    case 'settling':
-      return 'Settling'
     case 'settled':
-      return 'Complete'
+      return 'Closed'
     default:
       return status
   }

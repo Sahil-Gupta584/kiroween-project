@@ -4,7 +4,7 @@ import type { DashboardView } from '#/lib/server/challenges'
 import { Card } from '#/components/ui/card'
 import { Button } from '#/components/ui/button'
 import { Badge } from '#/components/ui/badge'
-import { formatUSD } from '#/lib/format'
+import { formatSol } from '#/lib/format'
 import {
   ChevronLeft,
   ChevronRight,
@@ -18,12 +18,12 @@ import { cn } from '#/lib/utils'
 
 interface ChallengeCalendarProps {
   days: DashboardView['days']
-  dailyStakeAmount: number
+  dailyStakeLamports: number
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-export function ChallengeCalendar({ days, dailyStakeAmount }: ChallengeCalendarProps) {
+export function ChallengeCalendar({ days, dailyStakeLamports }: ChallengeCalendarProps) {
   // Map days by their localDate string (YYYY-MM-DD)
   const dayMap = useMemo(() => {
     const map = new Map<string, DashboardView['days'][number]>()
@@ -241,11 +241,11 @@ export function ChallengeCalendar({ days, dailyStakeAmount }: ChallengeCalendarP
 
             <p className="text-xs text-[#5a6678]">
               {selectedDayItem.status === 'completed' &&
-                `✓ Verified on camera — ${formatUSD(dailyStakeAmount)} secured in won-back escrow.`}
+                `✓ Verified on camera — ${formatSol(dailyStakeLamports)} recorded on-chain and claimable.`}
               {selectedDayItem.status === 'pending' &&
-                `● Window open today — Record before midnight to protect your ${formatUSD(dailyStakeAmount)} stake!`}
+                `● Window open today — Record before midnight to protect your ${formatSol(dailyStakeLamports)} stake!`}
               {selectedDayItem.status === 'forfeited' &&
-                `✕ Workout missed — ${formatUSD(dailyStakeAmount)} forfeited to escrow.`}
+                `✕ Workout missed — ${formatSol(dailyStakeLamports)} forfeited to the treasury.`}
               {selectedDayItem.status === 'locked' &&
                 `○ Upcoming commitment day — Opens automatically at 12:00 AM local time.`}
             </p>

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Check, Flame } from 'lucide-react'
-import { formatUSD } from '#/lib/format'
+import { formatSol } from '#/lib/format'
+
+const sol = (amount: number) => formatSol(Math.round(amount * 1_000_000_000))
 
 const STEPS = [
   {
@@ -12,7 +14,7 @@ const STEPS = [
   {
     num: '02',
     title: 'Stake real skin in the game',
-    desc: 'Deposit your daily stake into a secure refund vault. Zero hidden subscriptions or traps.',
+    desc: 'Deposit your stake in SOL into a Solana escrow program. It holds the funds, not us.',
   },
   {
     num: '03',
@@ -22,20 +24,20 @@ const STEPS = [
   {
     num: '04',
     title: 'Beat the midnight cutoff',
-    desc: 'Finish all sets before your local midnight. That day’s stake moves immediately into your Won-Back balance.',
+    desc: 'Finish all sets before your local midnight. That day is recorded on-chain as completed.',
   },
   {
     num: '05',
-    title: 'Reclaim your cash payout',
-    desc: 'At challenge completion, one automated settlement refunds every single dollar you won back to your card.',
+    title: 'Claim it back daily',
+    desc: 'Claim every completed day’s stake straight to your wallet. Missed days go to the treasury.',
   },
 ]
 
-const STAKE_OPTIONS = [5, 10, 20, 50]
+const STAKE_OPTIONS = [0.05, 0.1, 0.25, 0.5] // SOL per day
 const DURATION_OPTIONS = [7, 14, 21, 30]
 
 export function MethodSteps() {
-  const [dailyStake, setDailyStake] = useState<number>(10)
+  const [dailyStake, setDailyStake] = useState<number>(0.1)
   const [durationDays, setDurationDays] = useState<number>(14)
   const total = dailyStake * durationDays
 
@@ -50,8 +52,8 @@ export function MethodSteps() {
             How the StakeFit method works.
           </h2>
           <p className="mt-3 text-sm text-[#5a6678] sm:text-base">
-            From discovering your baseline to staking real skin in the game, optical form checks,
-            and reclaiming 100% of your deposit.
+            From staking SOL in an on-chain escrow to camera-verified reps and claiming each
+            completed day back to your wallet.
           </p>
         </div>
 
@@ -88,7 +90,7 @@ export function MethodSteps() {
 
               <div>
                 <label className="text-xs font-bold uppercase tracking-wider text-[#5a6678]">
-                  Daily Stake: {formatUSD(dailyStake)} / day
+                  Daily Stake: {sol(dailyStake)} / day
                 </label>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {STAKE_OPTIONS.map((val) => (
@@ -102,7 +104,7 @@ export function MethodSteps() {
                           : 'border-[#0d1b2a14] bg-[#faf8f5] text-[#0d1b2a] hover:border-[#2b66f2] hover:bg-white'
                       }`}
                     >
-                      {formatUSD(val)}
+                      {sol(val)}
                     </button>
                   ))}
                 </div>
@@ -136,20 +138,18 @@ export function MethodSteps() {
               <span className="text-xs font-bold uppercase tracking-wider text-[#5a6678]">
                 Total Upfront Pot
               </span>
-              <p className="mt-1 font-mono text-4xl font-extrabold text-[#0d1b2a]">
-                {formatUSD(total)}
-              </p>
+              <p className="mt-1 font-mono text-4xl font-extrabold text-[#0d1b2a]">{sol(total)}</p>
               <p className="mt-1 text-xs text-[#5a6678]">
-                {formatUSD(dailyStake)} × {durationDays} days in escrow
+                {sol(dailyStake)} × {durationDays} days in escrow
               </p>
 
               <div className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-800">
                 <div className="flex items-center gap-1.5 font-bold">
-                  <Check className="size-4 shrink-0" /> Won-Back Guarantee:
+                  <Check className="size-4 shrink-0" /> Claim as you go:
                 </div>
                 <p className="mt-1 text-[0.7rem] leading-relaxed">
-                  Every day you complete on camera locks {formatUSD(dailyStake)} into your refund
-                  vault. Zero cost if you honor your word.
+                  Every day you complete on camera, you can claim {sol(dailyStake)} back to your
+                  wallet. Complete every day and you get it all back.
                 </p>
               </div>
 

@@ -1,8 +1,13 @@
-const usdFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 })
+const LAMPORTS_PER_SOL = 1_000_000_000
+const solFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 })
 
-export function formatUSD(amount: number): string {
-  if (!Number.isFinite(amount)) return '$0'
-  return `$${usdFormatter.format(Math.round(amount))}`
+export function formatSol(lamports: number): string {
+  if (!Number.isFinite(lamports)) return '0 SOL'
+  return `${solFormatter.format(lamports / LAMPORTS_PER_SOL)} SOL`
+}
+
+export function shortAddress(address: string): string {
+  return address.length > 10 ? `${address.slice(0, 4)}…${address.slice(-4)}` : address
 }
 
 export function formatClock(seconds: number): string {

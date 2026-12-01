@@ -1,14 +1,16 @@
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
-import { db, challenge, day, user, workoutVerification } from '#/db.server'
+import { PublicKey } from '@solana/web3.js'
+import { db, challenge, day, workoutVerification } from '#/db.server'
 import { ensureSession } from '#/lib/auth.functions'
 import { env } from '#/lib/env'
-import { createCommitmentCheckout } from '#/lib/kelviq/checkout'
-import { ensureKelviqCustomer } from '#/lib/kelviq/customers'
 import { isUniqueViolation } from '#/lib/server/db-errors'
 import {
   canCompleteDay,
+  computeDayWindows,
   computeTotals,
   currentDayStatus,
+  derivePendingStatus,
+  resolveStartDayOffset,
   totalCommitmentAmount,
 } from '#/lib/challenge'
 import {
@@ -17,168 +19,39 @@ import {
   WORKOUT_SESSION_MAX_MS,
 } from '#/lib/challenge/session-token'
 import type { DayWindow, RoutineExercise } from '#/lib/challenge'
-import { settleChallenge } from '#/lib/server/settle'
-import type { CreateChallengeInput, DashboardView } from './challenges'
+import {
+  isFullyResolved,
+  lapsedUnresolvedDays,
+  solToLamports,
+  summarizeEscrow,
+} from '#/lib/escrow/codec'
+import type { EscrowChallengeAccount } from '#/lib/escrow/codec'
+import {
+  confirmSignature,
+  forfeitDaysOnChain,
+  prepareDepositTransaction,
+  prepareUserTransaction,
+  readChallengeAccount,
+  recordCompletionOnChain,
+  submitDepositTransaction,
+} from '#/lib/escrow/escrow.server'
+import type { CreateChallengeInput, DashboardView, EscrowView } from './challenges'
 
-const ACTIVE_STATES = ['pending_charge', 'active', 'settling'] as const
+const LIVE_STATES = ['pending_charge', 'active'] as const
 const MIN_SECONDS_PER_REP = 0.6
 
-type SessionUser = { id: string; email: string; name: string }
 type ChallengeRow = typeof challenge.$inferSelect
 
-async function beginCheckout(challengeRow: ChallengeRow, sessionUser: SessionUser) {
-  const userName = sessionUser.name.trim() || undefined
-
-  const customer = await ensureKelviqCustomer({
-    userId: sessionUser.id,
-    email: sessionUser.email,
-    name: userName,
-  })
-  await db.update(user).set({ kelviqCustomerId: customer.id }).where(eq(user.id, sessionUser.id))
-
-  const checkout = await createCommitmentCheckout({
-    challengeId: challengeRow.id,
-    userId: sessionUser.id,
-    customerId: customer.customerId,
-    userName,
-    amountDollars: challengeRow.totalCommitmentAmount,
-  })
-  await db
-    .update(challenge)
-    .set({
-      kelviqCheckoutSessionId: checkout.checkoutSessionId,
-      kelviqCheckoutUrl: checkout.checkoutUrl,
-    })
-    .where(eq(challenge.id, challengeRow.id))
-  return checkout
-}
-
-export async function createChallengeImpl(data: CreateChallengeInput) {
-  const session = await ensureSession()
-  const sessionUser = session.user as SessionUser
-
-  const existing = await db.query.challenge.findFirst({
-    where: and(eq(challenge.userId, sessionUser.id), inArray(challenge.status, [...ACTIVE_STATES])),
-    orderBy: desc(challenge.createdAt),
-  })
-
-  if (existing) {
-    if (existing.status !== 'pending_charge') {
-      throw new Error('You already have an active or settling challenge. Finish it first.')
-    }
-    if (existing.kelviqCheckoutUrl) {
-      return {
-        checkoutUrl: existing.kelviqCheckoutUrl,
-        challengeId: existing.id,
-        resumed: true as const,
-      }
-    }
-    try {
-      const checkout = await beginCheckout(existing, sessionUser)
-      return {
-        checkoutUrl: checkout.checkoutUrl,
-        challengeId: existing.id,
-        resumed: true as const,
-      }
-    } catch (error) {
-      console.error('[challenge] could not resume checkout:', error)
-      throw new Error(
-        'Payment could not be started. Your challenge is saved — submit again to retry the payment link.',
-      )
-    }
-  }
-
-  const total = totalCommitmentAmount(data)
-  const exercises =
-    data.exercises && data.exercises.length > 0
-      ? data.exercises
-      : [
-          {
-            exerciseType: data.exerciseType ?? 'squat',
-            customGesture: data.customGesture ?? null,
-            targetSets: data.targetSets ?? 3,
-            targetReps: data.targetReps ?? 15,
-          },
-        ]
-  const primaryExercise = exercises[0]
-  const totalSets = exercises.reduce((sum, e) => sum + e.targetSets, 0)
-  const totalReps = exercises.reduce((sum, e) => sum + e.targetSets * e.targetReps, 0)
-  const averageReps = Math.ceil(totalReps / Math.max(1, totalSets))
-  const serializedRoutine = JSON.stringify(exercises)
-
-  const dbExerciseType =
-    primaryExercise.exerciseType === 'leg_raise' ? 'squat' : primaryExercise.exerciseType
-
-  let created: ChallengeRow
-  try {
-    ;[created] = await db
-      .insert(challenge)
-      .values({
-        userId: sessionUser.id,
-        exerciseType: dbExerciseType,
-        customGesture: primaryExercise.customGesture ?? null,
-        targetReps: averageReps,
-        targetSets: totalSets,
-        dailyStakeAmount: data.dailyStakeAmount,
-        totalDays: data.totalDays,
-        totalCommitmentAmount: total,
-        status: 'pending_charge',
-        startDayOffset: data.startDayOffset,
-        timezone: data.timezone,
-        kelviqCustomerId: serializedRoutine,
-      })
-      .returning()
-  } catch (error) {
-    if (isUniqueViolation(error, 'challenge_one_live_per_user')) {
-      throw new Error('You already have a live challenge. Open the dashboard to continue it.')
-    }
-    throw error
-  }
-
-  try {
-    const checkout = await beginCheckout(created, sessionUser)
-    return { checkoutUrl: checkout.checkoutUrl, challengeId: created.id, resumed: false as const }
-  } catch (error) {
-    console.error('[challenge] could not start checkout:', error)
-    throw new Error(
-      'Payment could not be started. Your challenge is saved — submit again to retry the payment link.',
-    )
-  }
-}
-
-export async function startChallengeCheckoutImpl() {
-  const session = await ensureSession()
-  const sessionUser = session.user as SessionUser
-  const existing = await db.query.challenge.findFirst({
-    where: and(eq(challenge.userId, sessionUser.id), eq(challenge.status, 'pending_charge')),
-    orderBy: desc(challenge.createdAt),
-  })
-  if (!existing) throw new Error('There is no pending payment to resume.')
-  if (existing.kelviqCheckoutUrl) {
-    return { checkoutUrl: existing.kelviqCheckoutUrl, challengeId: existing.id }
-  }
-
-  try {
-    const checkout = await beginCheckout(existing, sessionUser)
-    return { checkoutUrl: checkout.checkoutUrl, challengeId: existing.id }
-  } catch (error) {
-    console.error('[challenge] retry checkout failed:', error)
-    throw new Error('The payment link could not be created. Try again in a moment.')
-  }
-}
-
-function zeroTotals() {
-  return {
-    totalCommitment: 0,
-    dailyStake: 0,
-    totalDays: 0,
-    completedDays: 0,
-    forfeitedDays: 0,
-    remainingDays: 0,
-    wonBackBalance: 0,
-    forfeitedBalance: 0,
-    remainingAmount: 0,
-  }
+function routineOf(row: ChallengeRow): RoutineExercise[] {
+  if (row.routine && row.routine.length > 0) return row.routine
+  return [
+    {
+      exerciseType: row.exerciseType,
+      customGesture: row.customGesture ?? null,
+      targetSets: row.targetSets,
+      targetReps: row.targetReps,
+    },
+  ]
 }
 
 function toDayWindow(row: {
@@ -195,88 +68,329 @@ function toDayWindow(row: {
   }
 }
 
+function windowsFor(row: ChallengeRow, activatedAt: Date, startDayOffset: 0 | 1): DayWindow[] {
+  if (!row.timezone) throw new Error(`Challenge ${row.id} has no pinned timezone.`)
+  const windows = computeDayWindows({
+    activatedAtUtc: activatedAt,
+    timezone: row.timezone,
+    startDayOffset,
+    totalDays: row.totalDays,
+  })
+  if (windows.length !== row.totalDays) {
+    throw new Error(`Challenge ${row.id} produced ${windows.length} day windows.`)
+  }
+  return windows
+}
+
+function storedStartDayOffset(row: ChallengeRow): 0 | 1 {
+  if (row.startDayOffset !== 0 && row.startDayOffset !== 1) {
+    throw new Error(`Challenge ${row.id} has an invalid startDayOffset.`)
+  }
+  return row.startDayOffset
+}
+
+// Fixes Day 1 for this attempt and builds the deposit transaction whose on-chain Day 1 deadline
+// matches it. Called again if the user retries after the blockhash expires.
+async function prepareDepositFor(row: ChallengeRow, walletAddress: string) {
+  const preparedAt = new Date()
+  if (!row.timezone) throw new Error('This challenge has no pinned timezone.')
+  const resolution = resolveStartDayOffset({
+    chosenOffset: storedStartDayOffset(row),
+    setupAtUtc: row.createdAt,
+    activatedAtUtc: preparedAt,
+    timezone: row.timezone,
+  })
+  const windows = windowsFor(row, preparedAt, resolution.startDayOffset)
+
+  const prepared = await prepareDepositTransaction({
+    walletAddress,
+    challengeId: row.id,
+    dailyStakeLamports: row.dailyStakeLamports,
+    totalDays: row.totalDays,
+    day1Deadline: windows[0].windowEndUtc,
+  })
+
+  await db
+    .update(challenge)
+    .set({
+      walletAddress,
+      escrowAddress: prepared.escrowAddress,
+      depositMessageHash: prepared.messageHash,
+      activatedAt: preparedAt,
+      startDayOffset: resolution.startDayOffset,
+      day1LocalDate: windows[0].localDate,
+    })
+    .where(and(eq(challenge.id, row.id), eq(challenge.status, 'pending_charge')))
+
+  return {
+    challengeId: row.id,
+    transaction: prepared.transactionBase64,
+    escrowAddress: prepared.escrowAddress,
+  }
+}
+
+// Activates a pending challenge once its escrow account exists on-chain and matches the row.
+async function activateFromChain(row: ChallengeRow, depositSignature: string | null) {
+  if (!row.escrowAddress || !row.walletAddress || !row.activatedAt) {
+    throw new Error(`Challenge ${row.id} has no prepared deposit.`)
+  }
+  const account = await readChallengeAccount(row.escrowAddress)
+  if (!account) return false
+
+  const windows = windowsFor(row, row.activatedAt, storedStartDayOffset(row))
+  const expectedDeadline = BigInt(Math.floor(windows[0].windowEndUtc.getTime() / 1000))
+  const matches =
+    new PublicKey(account.user).toBase58() === row.walletAddress &&
+    account.dailyStakeLamports === BigInt(row.dailyStakeLamports) &&
+    account.totalDays === row.totalDays &&
+    account.day1DeadlineUnix === expectedDeadline
+  if (!matches) {
+    throw new Error(`Escrow account ${row.escrowAddress} does not match challenge ${row.id}.`)
+  }
+
+  const now = new Date()
+  await db.transaction(async (tx) => {
+    const activated = await tx
+      .update(challenge)
+      .set({ status: 'active', ...(depositSignature ? { depositSignature } : {}) })
+      .where(and(eq(challenge.id, row.id), eq(challenge.status, 'pending_charge')))
+      .returning({ id: challenge.id })
+    if (activated.length === 0) return
+    await tx.insert(day).values(
+      windows.map((window) => ({
+        challengeId: row.id,
+        dayNumber: window.dayNumber,
+        localDate: window.localDate,
+        windowStartUtc: window.windowStartUtc,
+        windowEndUtc: window.windowEndUtc,
+        status: derivePendingStatus(window, now),
+      })),
+    )
+  })
+  return true
+}
+
+export async function createChallengeImpl(data: CreateChallengeInput) {
+  const session = await ensureSession()
+  const userId = session.user.id
+
+  const exercises = data.exercises
+  const primary = exercises[0]
+  const totalSets = exercises.reduce((sum, e) => sum + e.targetSets, 0)
+  const totalReps = exercises.reduce((sum, e) => sum + e.targetSets * e.targetReps, 0)
+  const dailyStakeLamports = solToLamports(data.dailyStakeSol)
+  const values = {
+    exerciseType: primary.exerciseType,
+    customGesture: primary.customGesture ?? null,
+    targetReps: Math.ceil(totalReps / Math.max(1, totalSets)),
+    targetSets: totalSets,
+    routine: exercises,
+    dailyStakeLamports,
+    totalDays: data.totalDays,
+    totalStakeLamports: totalCommitmentAmount({
+      dailyStakeAmount: dailyStakeLamports,
+      totalDays: data.totalDays,
+    }),
+    startDayOffset: data.startDayOffset,
+    timezone: data.timezone,
+  }
+
+  const existing = await db.query.challenge.findFirst({
+    where: and(eq(challenge.userId, userId), inArray(challenge.status, [...LIVE_STATES])),
+    orderBy: desc(challenge.createdAt),
+  })
+  if (existing?.status === 'active') {
+    throw new Error('You already have an active challenge. Finish it first.')
+  }
+
+  let row: ChallengeRow
+  if (existing) {
+    // An unfunded challenge is replaced by the new terms.
+    ;[row] = await db
+      .update(challenge)
+      .set({ ...values, createdAt: new Date() })
+      .where(and(eq(challenge.id, existing.id), eq(challenge.status, 'pending_charge')))
+      .returning()
+  } else {
+    try {
+      ;[row] = await db
+        .insert(challenge)
+        .values({ userId, status: 'pending_charge', ...values })
+        .returning()
+    } catch (error) {
+      if (isUniqueViolation(error, 'challenge_one_live_per_user')) {
+        throw new Error('You already have a live challenge. Open the dashboard to continue it.')
+      }
+      throw error
+    }
+  }
+
+  try {
+    return await prepareDepositFor(row, data.walletAddress)
+  } catch (error) {
+    console.error('[challenge] could not prepare the deposit:', error)
+    throw new Error(
+      'The deposit transaction could not be prepared. Your challenge is saved; try again.',
+    )
+  }
+}
+
+export async function prepareDepositImpl(walletAddress: string) {
+  const session = await ensureSession()
+  const row = await db.query.challenge.findFirst({
+    where: and(eq(challenge.userId, session.user.id), eq(challenge.status, 'pending_charge')),
+    orderBy: desc(challenge.createdAt),
+  })
+  if (!row) throw new Error('There is no challenge waiting for a deposit.')
+
+  if (row.escrowAddress && (await activateFromChain(row, null))) {
+    return { challengeId: row.id, transaction: null, escrowAddress: row.escrowAddress }
+  }
+  return prepareDepositFor(row, walletAddress)
+}
+
+export async function submitDepositImpl(data: { challengeId: string; signedTransaction: string }) {
+  const session = await ensureSession()
+  const row = await db.query.challenge.findFirst({
+    where: and(eq(challenge.id, data.challengeId), eq(challenge.userId, session.user.id)),
+  })
+  if (!row) throw new Error('Challenge not found.')
+  if (row.status !== 'pending_charge') return { ok: true as const, alreadyActive: true }
+  if (!row.depositMessageHash) throw new Error('Prepare the deposit before submitting it.')
+
+  let signature: string
+  try {
+    signature = await submitDepositTransaction(data.signedTransaction, row.depositMessageHash)
+  } catch (error) {
+    console.error('[challenge] deposit submission failed:', error)
+    throw new Error(
+      `The deposit did not go through: ${(error as Error).message}. Prepare a fresh deposit and try again.`,
+    )
+  }
+
+  const activated = await activateFromChain(row, signature)
+  if (!activated) {
+    throw new Error('The deposit confirmed but the escrow account was not found yet. Reload shortly.')
+  }
+  return { ok: true as const, alreadyActive: false, signature }
+}
+
+async function liveChallengeWithEscrow(userId: string) {
+  const row = await db.query.challenge.findFirst({
+    where: and(eq(challenge.userId, userId), eq(challenge.status, 'active')),
+    orderBy: desc(challenge.createdAt),
+  })
+  if (!row?.escrowAddress || !row.walletAddress) throw new Error('No funded challenge found.')
+  return { row, escrowAddress: row.escrowAddress, walletAddress: row.walletAddress }
+}
+
+export async function prepareEscrowActionImpl(kind: 'claim' | 'close') {
+  const session = await ensureSession()
+  const { escrowAddress, walletAddress } = await liveChallengeWithEscrow(session.user.id)
+  const account = await readChallengeAccount(escrowAddress)
+  if (!account) throw new Error('The escrow account is already closed.')
+  if (kind === 'claim' && summarizeEscrow(account).claimableDays === 0) {
+    throw new Error('Nothing to claim yet. Complete a day first.')
+  }
+  if (kind === 'close' && !isFullyResolved(account)) {
+    throw new Error('Every day must be claimed or forfeited before the escrow can be closed.')
+  }
+  return {
+    transaction: await prepareUserTransaction(kind, walletAddress, escrowAddress),
+    walletAddress,
+  }
+}
+
+export async function confirmEscrowActionImpl(signature: string) {
+  await ensureSession()
+  await confirmSignature(signature)
+  return { ok: true as const }
+}
+
+function escrowViewOf(row: ChallengeRow, account: EscrowChallengeAccount | null): EscrowView | null {
+  if (!row.escrowAddress || !account) return null
+  const summary = summarizeEscrow(account)
+  return {
+    cluster: env.SOLANA_CLUSTER,
+    escrowAddress: row.escrowAddress,
+    depositSignature: row.depositSignature,
+    totalLamports: summary.totalLamports,
+    claimedLamports: summary.claimedLamports,
+    claimableLamports: summary.claimableLamports,
+    forfeitedLamports: summary.forfeitedLamports,
+    heldLamports: summary.heldLamports,
+    claimableDays: summary.claimableDays,
+    closable: isFullyResolved(account),
+  }
+}
+
 export async function getDashboardImpl(): Promise<DashboardView> {
   const session = await ensureSession()
   const userId = session.user.id
 
-  const challengeRow = await db.query.challenge.findFirst({
-    where: eq(challenge.userId, userId),
-    orderBy: desc(challenge.createdAt),
-    with: { days: { orderBy: asc(day.dayNumber) } },
-  })
+  const loadLatest = () =>
+    db.query.challenge.findFirst({
+      where: eq(challenge.userId, userId),
+      orderBy: desc(challenge.createdAt),
+      with: { days: { orderBy: asc(day.dayNumber) } },
+    })
 
-  if (!challengeRow) {
-    return { challenge: null, days: [], totals: zeroTotals() } satisfies DashboardView
+  let loaded = await loadLatest()
+  if (!loaded) {
+    return { challenge: null, escrow: null, days: [], totals: zeroTotals() }
   }
 
-  let routine: RoutineExercise[] = []
-  if (challengeRow.kelviqCustomerId) {
+  // The tab may have closed after the deposit was sent; activate from chain if it landed.
+  if (loaded.status === 'pending_charge' && loaded.escrowAddress) {
     try {
-      const parsed = JSON.parse(challengeRow.kelviqCustomerId)
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        routine = parsed
-      }
-    } catch {
-      // not JSON
+      if (await activateFromChain(loaded, null)) loaded = (await loadLatest()) ?? loaded
+    } catch (error) {
+      console.error('[dashboard] deposit recovery failed:', error)
     }
   }
-  if (routine.length === 0) {
-    routine = [
-      {
-        exerciseType: challengeRow.exerciseType,
-        customGesture: challengeRow.customGesture ?? null,
-        targetSets: challengeRow.targetSets,
-        targetReps: challengeRow.targetReps,
-      },
-    ]
-  }
+  const challengeRow = loaded
 
-  const challengeView: DashboardView['challenge'] = {
+  const challengeView: NonNullable<DashboardView['challenge']> = {
     id: challengeRow.id,
     exerciseType: challengeRow.exerciseType,
     customGesture: challengeRow.customGesture ?? null,
     targetReps: challengeRow.targetReps,
     targetSets: challengeRow.targetSets,
-    dailyStakeAmount: challengeRow.dailyStakeAmount,
+    dailyStakeLamports: challengeRow.dailyStakeLamports,
     totalDays: challengeRow.totalDays,
-    totalCommitmentAmount: challengeRow.totalCommitmentAmount,
+    totalStakeLamports: challengeRow.totalStakeLamports,
     status: challengeRow.status,
-    settlementStatus: challengeRow.settlementStatus,
     timezone: challengeRow.timezone,
     activatedAt: challengeRow.activatedAt ? challengeRow.activatedAt.toISOString() : null,
-    kelviqCheckoutUrl: challengeRow.kelviqCheckoutUrl,
-    kelviqOrderId: challengeRow.kelviqOrderId,
     startDayOffset: challengeRow.startDayOffset,
-    routine,
+    walletAddress: challengeRow.walletAddress,
+    routine: routineOf(challengeRow),
+  }
+  const plan = {
+    dailyStakeAmount: challengeRow.dailyStakeLamports,
+    totalDays: challengeRow.totalDays,
+    totalCommitmentAmount: challengeRow.totalStakeLamports,
   }
 
-  if (
-    challengeRow.status === 'pending_charge' ||
-    !challengeRow.activatedAt ||
-    !challengeRow.timezone
-  ) {
-    const pendingTotals = computeTotals(
-      {
-        dailyStakeAmount: challengeRow.dailyStakeAmount,
-        totalDays: challengeRow.totalDays,
-        totalCommitmentAmount: challengeRow.totalCommitmentAmount,
-      },
-      { completed: 0, forfeited: 0 },
-    )
-    return { challenge: challengeView, days: [], totals: pendingTotals } satisfies DashboardView
+  if (challengeRow.status === 'pending_charge') {
+    return {
+      challenge: challengeView,
+      escrow: null,
+      days: [],
+      totals: computeTotals(plan, { completed: 0, forfeited: 0 }),
+    }
   }
 
   const now = new Date()
+  const challengeId = challengeRow.id
   const derived = challengeRow.days.map((d) => {
     const window = toDayWindow(d)
-    return { row: d, window, status: currentDayStatus(d.status, window, now) }
+    return { row: d, status: currentDayStatus(d.status, window, now) }
   })
 
-  // Lazily persist lapsed days: pending/locked past their deadline become forfeited; the open day becomes pending.
+  // Persist lapsed and newly opened days so the stored ledger matches what is displayed.
   const forfeitNumbers = derived
-    .filter(
-      (d) => (d.row.status === 'locked' || d.row.status === 'pending') && d.status === 'forfeited',
-    )
+    .filter((d) => (d.row.status === 'locked' || d.row.status === 'pending') && d.status === 'forfeited')
     .map((d) => d.row.dayNumber)
   const openNumbers = derived
     .filter((d) => d.row.status === 'locked' && d.status === 'pending')
@@ -285,55 +399,76 @@ export async function getDashboardImpl(): Promise<DashboardView> {
     await db
       .update(day)
       .set({ status: 'forfeited' })
-      .where(and(eq(day.challengeId, challengeRow.id), inArray(day.dayNumber, forfeitNumbers)))
+      .where(and(eq(day.challengeId, challengeId), inArray(day.dayNumber, forfeitNumbers)))
   }
   if (openNumbers.length > 0) {
     await db
       .update(day)
       .set({ status: 'pending' })
-      .where(and(eq(day.challengeId, challengeRow.id), inArray(day.dayNumber, openNumbers)))
+      .where(and(eq(day.challengeId, challengeId), inArray(day.dayNumber, openNumbers)))
   }
 
-  const statuses = derived.map((d) => d.status)
-  const completed = statuses.filter((s) => s === 'completed').length
-  const forfeited = statuses.filter((s) => s === 'forfeited').length
-  const totals = computeTotals(
-    {
-      dailyStakeAmount: challengeRow.dailyStakeAmount,
-      totalDays: challengeRow.totalDays,
-      totalCommitmentAmount: challengeRow.totalCommitmentAmount,
-    },
-    { completed, forfeited },
-  )
-
-  // Lazy settlement check: if challenge is active and all days are resolved or final deadline passed
-  if (challengeRow.status === 'active') {
+  let account: EscrowChallengeAccount | null = null
+  if (challengeRow.escrowAddress) {
     try {
-      const settleResult = await settleChallenge(challengeRow.id, now)
-      if (settleResult === 'settled' || settleResult === 'refunded') {
-        const updated = await db.query.challenge.findFirst({
-          where: eq(challenge.id, challengeRow.id),
-        })
-        if (updated) {
-          challengeView.status = updated.status
-          challengeView.settlementStatus = updated.settlementStatus
+      account = await readChallengeAccount(challengeRow.escrowAddress)
+      if (account) {
+        // No cron: lapsed days are swept to the treasury when the dashboard loads.
+        const lapsed = lapsedUnresolvedDays(account, BigInt(Math.floor(now.getTime() / 1000)))
+        if (lapsed.length > 0) {
+          try {
+            await forfeitDaysOnChain(challengeRow.escrowAddress, lapsed)
+            account = await readChallengeAccount(challengeRow.escrowAddress)
+          } catch (error) {
+            console.error('[dashboard] forfeit sweep failed:', error)
+          }
         }
+      } else if (challengeRow.status === 'active') {
+        // The user closed the escrow account after every day was paid out or forfeited.
+        await db
+          .update(challenge)
+          .set({ status: 'settled', settledAt: now })
+          .where(and(eq(challenge.id, challengeId), eq(challenge.status, 'active')))
+        challengeView.status = 'settled'
       }
-    } catch (err) {
-      console.error('[dashboard] lazy settlement failed:', err)
+    } catch (error) {
+      console.error('[dashboard] reading the escrow account failed:', error)
     }
   }
 
-  const daysView: DashboardView['days'] = derived.map((d) => ({
-    dayNumber: d.row.dayNumber,
-    localDate: d.row.localDate,
-    status: d.status,
-    windowStartUtc: d.row.windowStartUtc.toISOString(),
-    windowEndUtc: d.row.windowEndUtc.toISOString(),
-    completedAt: d.row.completedAt ? d.row.completedAt.toISOString() : null,
-  }))
+  const statuses = derived.map((d) => d.status)
+  const totals = computeTotals(plan, {
+    completed: statuses.filter((s) => s === 'completed').length,
+    forfeited: statuses.filter((s) => s === 'forfeited').length,
+  })
 
-  return { challenge: challengeView, days: daysView, totals } satisfies DashboardView
+  return {
+    challenge: challengeView,
+    escrow: escrowViewOf(challengeRow, account),
+    days: derived.map((d) => ({
+      dayNumber: d.row.dayNumber,
+      localDate: d.row.localDate,
+      status: d.status,
+      windowStartUtc: d.row.windowStartUtc.toISOString(),
+      windowEndUtc: d.row.windowEndUtc.toISOString(),
+      completedAt: d.row.completedAt ? d.row.completedAt.toISOString() : null,
+    })),
+    totals,
+  }
+}
+
+function zeroTotals(): DashboardView['totals'] {
+  return {
+    totalCommitment: 0,
+    dailyStake: 0,
+    totalDays: 0,
+    completedDays: 0,
+    forfeitedDays: 0,
+    remainingDays: 0,
+    wonBackBalance: 0,
+    forfeitedBalance: 0,
+    remainingAmount: 0,
+  }
 }
 
 export async function startWorkoutImpl(data: { dayNumber: number }) {
@@ -379,13 +514,11 @@ export async function completeDayImpl(data: {
   const userId = session.user.id
 
   const challengeRow = await db.query.challenge.findFirst({
-    where: and(eq(challenge.userId, userId), inArray(challenge.status, ['active', 'settling'])),
+    where: and(eq(challenge.userId, userId), eq(challenge.status, 'active')),
     with: { days: true },
   })
   if (!challengeRow) throw new Error('No active challenge to record against.')
-  if (challengeRow.status === 'settling') {
-    throw new Error('This challenge is already settling; no new completions are accepted.')
-  }
+  if (!challengeRow.escrowAddress) throw new Error('This challenge has no escrow account.')
   if (!env.BETTER_AUTH_SECRET)
     throw new Error('BETTER_AUTH_SECRET is not set; workouts cannot be verified.')
 
@@ -400,23 +533,9 @@ export async function completeDayImpl(data: {
     throw new Error('This workout session does not belong to this day.')
   }
 
-  let routine: RoutineExercise[] = []
-  if (challengeRow.kelviqCustomerId) {
-    try {
-      const parsed = JSON.parse(challengeRow.kelviqCustomerId)
-      if (Array.isArray(parsed) && parsed.length > 0) routine = parsed
-    } catch {
-      // ignore
-    }
-  }
-
-  const expectedSets =
-    routine.length > 0 ? routine.reduce((sum, e) => sum + e.targetSets, 0) : challengeRow.targetSets
-  const expectedReps =
-    routine.length > 0
-      ? routine.reduce((sum, e) => sum + e.targetSets * e.targetReps, 0)
-      : challengeRow.targetSets * challengeRow.targetReps
-
+  const routine = routineOf(challengeRow)
+  const expectedSets = routine.reduce((sum, e) => sum + e.targetSets, 0)
+  const expectedReps = routine.reduce((sum, e) => sum + e.targetSets * e.targetReps, 0)
   if (data.setsCompleted < expectedSets) {
     throw new Error(
       `Completed sets (${data.setsCompleted}) do not match the target (${expectedSets}).`,
@@ -429,7 +548,6 @@ export async function completeDayImpl(data: {
   const nowMs = Date.now()
   const elapsedMs = nowMs - tokenPayload.startedAtMs
   const minDurationSeconds = Math.ceil(expectedReps * MIN_SECONDS_PER_REP)
-  const durationSeconds = Math.floor(elapsedMs / 1000)
   if (elapsedMs < minDurationSeconds * 1000) {
     throw new Error(`Session too short for ${expectedReps} reps (minimum ${minDurationSeconds}s).`)
   }
@@ -439,7 +557,6 @@ export async function completeDayImpl(data: {
 
   const dayRow = challengeRow.days.find((d) => d.dayNumber === data.dayNumber)
   if (!dayRow) throw new Error('Day not found for this challenge.')
-
   const now = new Date(nowMs)
   const window = toDayWindow(dayRow)
   const check = canCompleteDay(currentDayStatus(dayRow.status, window, now), window, now)
@@ -447,18 +564,26 @@ export async function completeDayImpl(data: {
     throw new Error(`Cannot record a workout for day ${data.dayNumber}: ${check.reason}.`)
   }
 
-  const exerciseSummary =
-    routine.length > 1 ? routine.map((r) => r.exerciseType).join('+') : challengeRow.exerciseType
+  // Chain first: the escrow decides payouts. A retry after a failed database write gets
+  // "already recorded" from the program and continues to the database write.
+  try {
+    await recordCompletionOnChain(challengeRow.escrowAddress, data.dayNumber)
+  } catch (error) {
+    console.error('[challenge] recording the completion on-chain failed:', error)
+    throw new Error(
+      'Your workout was verified, but recording it on Solana failed. Try submitting again.',
+    )
+  }
 
   await db.transaction(async (tx) => {
     await tx.insert(workoutVerification).values({
       challengeId: challengeRow.id,
       dayNumber: data.dayNumber,
-      exercise: exerciseSummary,
+      exercise: routine.map((r) => r.exerciseType).join('+'),
       setsCompleted: data.setsCompleted,
       totalReps: data.totalReps,
       confidence: String(data.confidence),
-      durationSeconds,
+      durationSeconds: Math.floor(elapsedMs / 1000),
     })
     await tx
       .update(day)
@@ -466,36 +591,17 @@ export async function completeDayImpl(data: {
       .where(and(eq(day.challengeId, challengeRow.id), eq(day.dayNumber, data.dayNumber)))
   })
 
-  // Immediate settlement if this was the final day of the challenge
-  if (data.dayNumber === challengeRow.totalDays) {
-    try {
-      await settleChallenge(challengeRow.id, now)
-    } catch (err) {
-      console.error('[challenge] immediate settlement on final day failed:', err)
-    }
-  }
-
   return { ok: true as const, dayNumber: data.dayNumber }
 }
 
 export async function updateRoutineImpl(newRoutine: RoutineExercise[]) {
   const session = await ensureSession()
-  const sessionUser = session.user as SessionUser
-
-  const active = await db.query.challenge.findFirst({
-    where: and(eq(challenge.userId, sessionUser.id), inArray(challenge.status, [...ACTIVE_STATES])),
+  const live = await db.query.challenge.findFirst({
+    where: and(eq(challenge.userId, session.user.id), inArray(challenge.status, [...LIVE_STATES])),
     orderBy: desc(challenge.createdAt),
   })
+  if (!live) throw new Error('No active challenge found to update.')
 
-  if (!active) {
-    throw new Error('No active challenge found to update.')
-  }
-
-  const serialized = JSON.stringify(newRoutine)
-  await db
-    .update(challenge)
-    .set({ kelviqCustomerId: serialized })
-    .where(eq(challenge.id, active.id))
-
+  await db.update(challenge).set({ routine: newRoutine }).where(eq(challenge.id, live.id))
   return { success: true, routine: newRoutine }
 }

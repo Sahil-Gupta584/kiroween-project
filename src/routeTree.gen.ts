@@ -17,7 +17,6 @@ import { Route as ProtectedHistoryRouteImport } from './routes/_protected/histor
 import { Route as ProtectedRecordRouteImport } from './routes/_protected/record'
 import { Route as ProtectedSetupRouteImport } from './routes/_protected/setup'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as ApiWebhooksKelviqRouteImport } from './routes/api/webhooks/kelviq'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -58,11 +57,6 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiWebhooksKelviqRoute = ApiWebhooksKelviqRouteImport.update({
-  id: '/api/webhooks/kelviq',
-  path: '/api/webhooks/kelviq',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -72,7 +66,6 @@ export interface FileRoutesByFullPath {
   '/record': typeof ProtectedRecordRoute
   '/setup': typeof ProtectedSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/webhooks/kelviq': typeof ApiWebhooksKelviqRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -82,7 +75,6 @@ export interface FileRoutesByTo {
   '/record': typeof ProtectedRecordRoute
   '/setup': typeof ProtectedSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/webhooks/kelviq': typeof ApiWebhooksKelviqRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -94,7 +86,6 @@ export interface FileRoutesById {
   '/_protected/record': typeof ProtectedRecordRoute
   '/_protected/setup': typeof ProtectedSetupRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/webhooks/kelviq': typeof ApiWebhooksKelviqRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -106,7 +97,6 @@ export interface FileRouteTypes {
     | '/record'
     | '/setup'
     | '/api/auth/$'
-    | '/api/webhooks/kelviq'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -116,7 +106,6 @@ export interface FileRouteTypes {
     | '/record'
     | '/setup'
     | '/api/auth/$'
-    | '/api/webhooks/kelviq'
   id:
     | '__root__'
     | '/'
@@ -127,7 +116,6 @@ export interface FileRouteTypes {
     | '/_protected/record'
     | '/_protected/setup'
     | '/api/auth/$'
-    | '/api/webhooks/kelviq'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -135,7 +123,6 @@ export interface RootRouteChildren {
   ProtectedRoute: typeof ProtectedRouteWithChildren
   LoginRoute: typeof LoginRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiWebhooksKelviqRoute: typeof ApiWebhooksKelviqRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -196,13 +183,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/webhooks/kelviq': {
-      id: '/api/webhooks/kelviq'
-      path: '/api/webhooks/kelviq'
-      fullPath: '/api/webhooks/kelviq'
-      preLoaderRoute: typeof ApiWebhooksKelviqRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -229,17 +209,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProtectedRoute: ProtectedRouteWithChildren,
   LoginRoute: LoginRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
-  ApiWebhooksKelviqRoute: ApiWebhooksKelviqRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

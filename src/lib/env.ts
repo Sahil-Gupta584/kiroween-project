@@ -6,9 +6,9 @@ export const env = {
   GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET ?? '',
   RESEND_API_KEY: process.env.RESEND_API_KEY ?? '',
   RESEND_FROM: process.env.RESEND_FROM ?? '',
-  KELVIQ_SERVER_API_KEY: process.env.KELVIQ_SERVER_API_KEY ?? '',
-  KELVIQ_WEBHOOK_SECRET: process.env.KELVIQ_WEBHOOK_SECRET ?? '',
-  KELVIQ_ENV: process.env.KELVIQ_ENV ?? 'sandbox',
-  KELVIQ_COMMITMENT_PLAN_IDENTIFIER: process.env.KELVIQ_COMMITMENT_PLAN_IDENTIFIER ?? '',
+  SOLANA_CLUSTER: process.env.SOLANA_CLUSTER ?? 'devnet',
+  SOLANA_RPC_URL: process.env.SOLANA_RPC_URL ?? 'https://api.devnet.solana.com',
+  SOLANA_PROGRAM_ID: process.env.SOLANA_PROGRAM_ID ?? '',
+  SOLANA_VERIFIER_SECRET_KEY: process.env.SOLANA_VERIFIER_SECRET_KEY ?? '',
   DATABASE_URL: process.env.DATABASE_URL ?? '',
 }

@@ -1,5 +1,6 @@
 import { relations, sql } from 'drizzle-orm'
 import {
+  bigint,
   boolean,
   index,
   integer,
@@ -41,7 +42,6 @@ export const user = appSchema.table('user', {
   email: text('email').notNull().unique(),
   emailVerified: boolean('emailVerified').notNull().default(false),
   image: text('image'),
-  kelviqCustomerId: text('kelviqCustomerId'),
   createdAt: timestampTz('createdAt').notNull().defaultNow(),
   updatedAt: timestampTz('updatedAt')
     .notNull()
@@ -117,13 +117,15 @@ export const verification = appSchema.table(
 )
 
 // ── Habit-stakes domain tables ──
-// All money is whole USD dollars (Kelviq calls convert to cents: ×100).
+// Stakes are SOL held by the on-chain escrow program; amounts are stored in lamports.
+// The chain is the source of truth for money; these rows mirror it for the UI.
 
 export const exerciseTypeEnum = appSchema.enum('ExerciseType', [
   'squat',
   'push_up',
   'jumping_jack',
   'custom_gesture',
+  'leg_raise',
 ])
 
 export const customGestureEnum = appSchema.enum('CustomGesture', ['pinch', 'fist', 'open_hand'])
@@ -142,12 +144,6 @@ export const dayStatusEnum = appSchema.enum('DayStatus', [
   'forfeited',
 ])
 
-export const settlementStatusEnum = appSchema.enum('SettlementStatus', [
-  'pending',
-  'settled',
-  'none',
-])
-
 export const challenge = appSchema.table(
   'challenge',
   {
@@ -161,20 +157,28 @@ export const challenge = appSchema.table(
     customGesture: customGestureEnum('customGesture'),
     targetReps: integer('targetReps').notNull(),
     targetSets: integer('targetSets').notNull(),
-    dailyStakeAmount: integer('dailyStakeAmount').notNull(), // USD dollars
+    routine: jsonb('routine').$type<
+      Array<{
+        exerciseType: 'squat' | 'push_up' | 'jumping_jack' | 'custom_gesture' | 'leg_raise'
+        customGesture?: 'pinch' | 'fist' | 'open_hand' | null
+        targetSets: number
+        targetReps: number
+      }>
+    >(),
+    dailyStakeLamports: bigint('dailyStakeLamports', { mode: 'number' }).notNull(),
     totalDays: integer('totalDays').notNull(),
-    totalCommitmentAmount: integer('totalCommitmentAmount').notNull(), // USD dollars
+    totalStakeLamports: bigint('totalStakeLamports', { mode: 'number' }).notNull(),
+    // pending_charge = waiting for the deposit transaction; settled = escrow account closed.
     status: challengeStatusEnum('status').notNull().default('pending_charge'),
-    timezone: text('timezone'), // IANA tz, pinned at activation
-    activatedAt: timestampTz('activatedAt'), // UTC, set on checkout.completed
+    timezone: text('timezone'), // IANA tz, pinned at setup
+    // Set when the deposit transaction is prepared; Day 1's on-chain deadline is derived from it.
+    activatedAt: timestampTz('activatedAt'),
     startDayOffset: integer('startDayOffset'), // 0 = Today, 1 = Tomorrow
     day1LocalDate: text('day1LocalDate'), // yyyy-MM-dd in the pinned timezone
-    kelviqCheckoutSessionId: text('kelviqCheckoutSessionId'),
-    kelviqCheckoutUrl: text('kelviqCheckoutUrl'),
-    kelviqOrderId: text('kelviqOrderId'),
-    kelviqCustomerId: text('kelviqCustomerId'),
-    settlementStatus: settlementStatusEnum('settlementStatus').notNull().default('pending'),
-    settlementRefundId: text('settlementRefundId'),
+    walletAddress: text('walletAddress'),
+    escrowAddress: text('escrowAddress'),
+    depositMessageHash: text('depositMessageHash'),
+    depositSignature: text('depositSignature'),
     settledAt: timestampTz('settledAt'),
     createdAt: timestampTz('createdAt').notNull().defaultNow(),
     updatedAt: timestampTz('updatedAt')
@@ -185,7 +189,8 @@ export const challenge = appSchema.table(
   (t) => [
     index('challenge_userId_idx').on(t.userId),
     index('challenge_status_idx').on(t.status),
-    uniqueIndex('challenge_settlement_refund_id_unique').on(t.settlementRefundId),
+    uniqueIndex('challenge_escrow_address_unique').on(t.escrowAddress),
+    uniqueIndex('challenge_deposit_signature_unique').on(t.depositSignature),
     // The application checks this before inserting, but only the database can stop two
     // concurrent setup requests from creating two live challenges for one user.
     uniqueIndex('challenge_one_live_per_user')
@@ -242,17 +247,6 @@ export const workoutVerification = appSchema.table(
   },
   (t) => [uniqueIndex('workout_verification_challenge_day_unique').on(t.challengeId, t.dayNumber)],
 )
-
-export const kelviqEvent = appSchema.table('kelviq_event', {
-  id: text('id')
-    .primaryKey()
-    .$defaultFn(() => crypto.randomUUID()),
-  eventId: text('eventId').notNull().unique(), // Kelviq webhook-id / event id
-  eventType: text('eventType').notNull(),
-  payload: jsonb('payload').notNull(),
-  processedAt: timestampTz('processedAt').notNull().defaultNow(),
-  createdAt: timestampTz('createdAt').notNull().defaultNow(),
-})
 
 // relations - keeps drizzle query includes unified
 export const userRelations = relations(user, ({ many }) => ({
