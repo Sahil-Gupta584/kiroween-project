@@ -8,16 +8,23 @@
 ## TL;DR
 
 Habit-Stakes is a habit-accountability app for the Kiroween hackathon. A user picks exercises,
-a daily stake in SOL and a number of days, and deposits the whole pot into a Solana program
-(devnet). Each day they complete their reps on camera, our server records that day on-chain and
+a daily stake in whole dollars of devnet USDC and a number of days, and deposits the whole pot
+into a Solana program (devnet). The server's verifier wallet pays every fee, so users need no SOL. Each day they complete their reps on camera, our server records that day on-chain and
 the user can **claim** that day's stake back to their wallet. Missed days are **forfeited** to the
 treasury wallet. MediaPipe in the browser counts the reps.
 
 ## Current state
 
-- Web app: `npx tsc --noEmit` clean, `npm test` 56 passing (11 files). Never run end-to-end.
-- Solana program (`solana/`): written, **never compiled**. Needs WSL + Anchor on this machine.
-- Database migration: **not generated, not applied** (see "Migration" below).
+- Web app: `npx tsc --noEmit` clean, `npm test` 84 passing. Not yet run end-to-end with Phantom.
+- Solana program: USDC version deployed to devnet as
+  `8mRjxKZa4E8aGNiRSaApNJJtGxB8d3g6h8yxfLwv9q5a`, config `DWsgiN9uddGyVJWm7rWhTYW4A7crrt3YREuGtFoupgV3`,
+  mint `4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU` (Circle devnet USDC), treasury = deploy
+  wallet `HskX8m6PnYkykTcCU17r2mE6jA5Re1c6wawR6LBi9xgx`. Devnet integration test: 7/7 pass.
+  The old SOL program `6yHA9…` is closed.
+- Build: `wsl -d Ubuntu -- bash solana/scripts/build-native.sh` (builds in `~/hs-build`, because
+  `/mnt/c` is too slow; `--no-idl`; `blake3` pinned to 1.5.5 so Cargo 1.84 can parse the graph).
+  Deploy: `solana/scripts/deploy-devnet.sh`; then `scripts/init-escrow-config.mjs` once.
+- Database migration: generated (`drizzle-kiroween/`), **not applied**.
 - Kelviq: fully removed (SDK, routes, webhook, cron, table, env vars).
 - SmartSpectra: fully removed earlier (it was a fake simulated sensor).
 
@@ -27,9 +34,9 @@ treasury wallet. MediaPipe in the browser counts the reps.
 | -------- | ------------------ | ---------------------------------------------------------------------------- |
 | Deposit  | user, then server  | `create_challenge` moves `dailyStake × totalDays` into a program account     |
 | Complete | server (verifier)  | `record_completion(day)` after `completeDay` passes all checks               |
-| Claim    | user               | `claim` pays every completed, unclaimed day to the user's wallet             |
+| Claim    | user, then server  | `claim` pays every completed, unclaimed day to the user's wallet             |
 | Forfeit  | anyone             | `forfeit_day(day)` after deadline + 2h grace sends that day to the treasury  |
-| Close    | user               | `close_challenge` once every day is claimed or forfeited; rent back to user  |
+| Close    | user, then server  | `close_challenge` once every day is settled; rent back to the verifier       |
 
 - No cron. Lapsed days are swept when the user's dashboard loads.
 - Trust model: the program can't see the camera, so users trust our **verifier key** to record
@@ -54,32 +61,21 @@ scripts/init-escrow-config.mjs   one-time config account setup after deploy
 If you change the program's accounts, instruction arguments or error order, update `codec.ts`
 and its tests in the same change. The app does not use the Anchor IDL.
 
-## Setup still to do (owner)
+## Still to do (owner)
 
-1. **WSL:** `wsl --install` in an admin PowerShell, restart. Inside WSL install the Solana CLI and
-   Anchor 0.31.1 (`avm install 0.31.1`).
-2. **Build and test the program** (in WSL, from `solana/`): `anchor build`, then
-   `cargo test --manifest-path programs/habit-stakes-escrow/Cargo.toml`, then `anchor keys sync`
-   (writes the real program id into `Anchor.toml` and `declare_id!`), then `anchor build` again.
-3. **Deploy:** `solana config set --url devnet`, `solana airdrop 2` (or use faucet.solana.com),
-   `anchor deploy`. Put the program id in `.env` as `SOLANA_PROGRAM_ID`.
-4. **Verifier key:** `solana-keygen new -o verifier.json`, paste the file content into
-   `SOLANA_VERIFIER_SECRET_KEY`, fund that address with devnet SOL (it pays fees).
-5. **Config:** `npm run escrow:init-config -- <YOUR_TREASURY_WALLET>`.
-6. **Migration:** see below.
-7. **Phantom:** switch it to devnet (Settings → Developer settings → Testnet mode) and get test SOL.
-
-## Migration
-
-`npm run db:generate` must be run in your own terminal: drizzle-kit asks interactively whether
-renamed columns are renames. Answer **"create column"** (not rename) for `dailyStakeLamports`,
-`totalStakeLamports`, `walletAddress`, `escrowAddress` and the other new columns: the old ones
-held USD or Kelviq ids and can't be converted. Review the SQL in `drizzle/`, then
-`npm run db:migrate`. Existing pre-launch challenge rows are not usable after this change.
+1. **Migration:** `npm run db:migrate`. `drizzle-kiroween/0000_bent_guardsmen.sql` was edited to
+   upgrade the existing `kiroween` schema in place: it keeps the auth tables and drops and
+   recreates `challenge`, `day`, `workout_verification` and their enums, so the one old test
+   challenge row is lost.
+2. **Phantom:** switch to devnet (Settings → Developer settings → Testnet mode) and get devnet USDC
+   from https://faucet.circle.com (Solana Devnet). No SOL needed.
+3. **Keep the verifier funded:** it pays every fee and about 0.004 SOL of rent per challenge
+   (returned on close). Top it up from the deploy wallet when it drops below about 0.1 SOL.
+4. Vercel deploy (copy `SOLANA_*`, `DATABASE_URL`, `BETTER_AUTH_SECRET`, Google OAuth and
+   `APP_URL`), demo video under 3 minutes, Devpost.
 
 ## Known risks
 
-- The Rust program has not been compiled; expect small Anchor compile fixes.
 - Phantom may alter a transaction when signing. The server compares the signed message hash with
   the one it prepared and rejects a mismatch, so the deposit fails loudly rather than silently.
 - Forfeits only happen when a dashboard loads. A user who never returns leaves lapsed stakes
@@ -96,5 +92,5 @@ npm run lint
 npm run generate-routes
 ```
 
-AGENTS.md conventions still apply, except that it describes the old demo; real payments and
-automatic forfeiture are intended now.
+AGENTS.md conventions still apply, except that it describes the old demo; on-chain escrow and
+forfeiture of lapsed days are intended now.

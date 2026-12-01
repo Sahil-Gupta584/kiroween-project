@@ -1,8 +1,8 @@
 # StakeFit
 
-Stake SOL on your daily workout. Do it on camera and claim the day back. Miss it and lose it.
+Stake USDC on your daily workout. Do it on camera and claim the day back. Miss it and lose it.
 
-You choose your exercises, a daily stake in SOL and how many days. The whole pot goes into a
+You choose your exercises, a daily stake in dollars (USDC) and how many days. The whole pot goes into a
 **Solana escrow program**, not to us. Every day you finish your sets and reps in front of your
 webcam, the day is recorded on-chain and you can **claim** that day's stake straight back to your
 wallet. Miss your local midnight and that day's stake goes to the treasury.
@@ -11,21 +11,21 @@ Built for the Kiroween 2026 **Frankenstein** category: in-browser computer visio
 and hand tracking, from the [Kiro-InteractionKit](https://github.com/Harpita-P/Kiro-InteractionKit)
 approach), a Solana smart contract and timezone-exact calendar deadlines, stitched into one app.
 
-> **Devnet build.** Stakes use free devnet test SOL with no real value. The same program can be
-> deployed to mainnet.
+> **Devnet build.** Stakes are free devnet USDC with no real value. You never need SOL: our
+> server's verifier wallet pays every network fee and account deposit.
 
-- **Program (devnet):** [`6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt`](https://explorer.solana.com/address/6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt?cluster=devnet)
+- **Program (devnet):** [`8mRjxKZa4E8aGNiRSaApNJJtGxB8d3g6h8yxfLwv9q5a`](https://explorer.solana.com/address/8mRjxKZa4E8aGNiRSaApNJJtGxB8d3g6h8yxfLwv9q5a?cluster=devnet)
 - **How Kiro was used:** [KIRO.md](./KIRO.md)
 
 ## How the money works
 
 | Step          | Who signs              | What the program does                                                           |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------- |
-| Deposit       | your wallet + verifier | Moves `stake × days` from your wallet into a program-owned challenge account    |
+| Deposit       | your wallet + verifier | Moves `stake × days` USDC from your wallet into a program-owned vault           |
 | Complete day  | verifier (our server)  | Marks the day completed, only before its deadline                               |
 | Claim         | your wallet            | Pays every completed, unclaimed day back to you                                 |
 | Missed day    | anyone                 | After the deadline + 2 h grace, sends that day's stake to the treasury          |
-| Close         | your wallet            | When every day is settled, closes the account and returns its rent deposit      |
+| Close         | your wallet + verifier | When every day is settled, closes the accounts; rent returns to whoever paid it |
 
 **What you trust:** the program can't see your camera, so our server's verifier key decides which
 days count as completed, after checking the workout. **What you don't have to trust:** the
@@ -44,7 +44,8 @@ records the day on-chain.
 
 1. Install [Phantom](https://phantom.com/download) and switch it to devnet (Settings → Developer
    settings → Testnet mode).
-2. Get test SOL from [faucet.solana.com](https://faucet.solana.com).
+2. Get free devnet USDC from [faucet.circle.com](https://faucet.circle.com) (choose Solana
+   Devnet). No SOL needed.
 3. Sign in, build your challenge, sign the deposit, record a workout, then claim.
 
 ## Run locally

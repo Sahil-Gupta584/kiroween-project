@@ -1,5 +1,12 @@
 # Solana Escrow — Design
 
+> **Amendment (USDC).** Stakes are SPL USDC held in a vault token account at PDA
+> `["vault", challenge]`, whose authority is the challenge PDA; payouts use `transfer_checked`,
+> not lamport moves. Config adds `mint`; Challenge adds `mint`, `rent_payer` and `vault_bump`.
+> The verifier is fee payer and rent payer for every transaction, and `close_challenge` returns
+> rent to `rent_payer`. DB columns are `dailyStakeUnits` / `totalStakeUnits`. `codec.ts` and
+> `lib.rs` are the source of truth where this document still says lamports.
+
 ## 1. Program: `habit_stakes_escrow` (Anchor, `solana/`)
 
 ### Accounts

@@ -5,6 +5,12 @@
 > else in that spec (challenge config, local-calendar day windows, MediaPipe verification, auth)
 > still applies.
 
+> **Amendment (USDC).** The stake token is now Circle devnet USDC
+> (`4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU`, 6 decimals), not native SOL. Wherever this
+> spec says SOL or lamports, read USDC and base units (1 dollar = 1,000,000). Stakes are whole
+> dollars, $1–$100 a day. The verifier pays every fee and account deposit, so users need no SOL;
+> claim and close are signed by the wallet and then co-signed and submitted by the server.
+
 ## 1. Why
 
 The stake pot moves from Kelviq (card payment + one refund) to a Solana program that holds the
