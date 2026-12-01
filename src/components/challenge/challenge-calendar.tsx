@@ -241,13 +241,13 @@ export function ChallengeCalendar({ days, dailyStakeLamports }: ChallengeCalenda
 
             <p className="text-xs text-[#5a6678]">
               {selectedDayItem.status === 'completed' &&
-                `✓ Verified on camera — ${formatSol(dailyStakeLamports)} recorded on-chain and claimable.`}
+                `✓ Verified on camera. ${formatSol(dailyStakeLamports)} recorded on-chain and claimable.`}
               {selectedDayItem.status === 'pending' &&
-                `● Window open today — Record before midnight to protect your ${formatSol(dailyStakeLamports)} stake!`}
+                `● Open today. Record before midnight or lose ${formatSol(dailyStakeLamports)}.`}
               {selectedDayItem.status === 'forfeited' &&
-                `✕ Workout missed — ${formatSol(dailyStakeLamports)} forfeited to the treasury.`}
+                `✕ Workout missed. ${formatSol(dailyStakeLamports)} went to the treasury.`}
               {selectedDayItem.status === 'locked' &&
-                `○ Upcoming commitment day — Opens automatically at 12:00 AM local time.`}
+                `○ Upcoming day. Opens automatically at 12:00 AM local time.`}
             </p>
           </div>
 
@@ -268,7 +268,7 @@ export function ChallengeCalendar({ days, dailyStakeLamports }: ChallengeCalenda
                 : selectedDayItem.status === 'pending'
                   ? 'Open Today'
                   : selectedDayItem.status === 'forfeited'
-                    ? 'Forfeited'
+                    ? 'Missed'
                     : 'Locked'}
             </Badge>
 
@@ -301,7 +301,7 @@ export function ChallengeCalendar({ days, dailyStakeLamports }: ChallengeCalenda
         </div>
         <div className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-full bg-rose-500" />
-          <span>Forfeited</span>
+          <span>Missed</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="size-2.5 rounded-full border border-[#0d1b2a18] bg-white" />

@@ -2,7 +2,7 @@ use anchor_lang::prelude::*;
 use anchor_lang::system_program;
 
 // Placeholder. `anchor keys sync` replaces it with the generated program id.
-declare_id!("11111111111111111111111111111111");
+declare_id!("6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt");
 
 pub const MAX_DAYS: u16 = 365;
 pub const BITMAP_LEN: usize = 46; // ceil(365 / 8)

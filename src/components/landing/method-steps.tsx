@@ -19,7 +19,7 @@ const STEPS = [
   {
     num: '03',
     title: 'Step in front of the lens',
-    desc: 'Step in front of your camera. Smart camera tracking counts your reps and checks real effort in 15 minutes at home.',
+    desc: 'Step in front of your camera. Smart camera tracking counts your reps and checks your form in 15 minutes at home.',
   },
   {
     num: '04',
@@ -84,7 +84,7 @@ export function MethodSteps() {
                   <Flame className="size-3.5" /> Interactive Stakes Simulator
                 </span>
                 <h3 className="mt-3 text-2xl font-extrabold text-[#0d1b2a] sm:text-3xl">
-                  Simulate your daily stake & refund.
+                  Simulate your daily stake.
                 </h3>
               </div>
 

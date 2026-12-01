@@ -1,17 +1,18 @@
 [toolchain]
-anchor_version = "0.31.1"
+anchor_version = "0.32.1"
 
 [features]
 resolution = true
 skip-lint = false
 
-# Placeholder ids. Run `anchor keys sync` after the first `anchor build` to write the real id here
-# and into `declare_id!` in programs/habit-stakes-escrow/src/lib.rs.
+[programs.devnet]
+habit_stakes_escrow = "6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt"
+
 [programs.localnet]
 habit_stakes_escrow = "11111111111111111111111111111111"
 
-[programs.devnet]
-habit_stakes_escrow = "11111111111111111111111111111111"
+[registry]
+url = "https://api.apr.dev"
 
 [provider]
 cluster = "devnet"

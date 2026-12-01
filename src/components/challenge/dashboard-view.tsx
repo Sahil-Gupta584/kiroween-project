@@ -191,7 +191,7 @@ export function DashboardView({
                   'w-full py-4 text-base flex items-center justify-center gap-2 font-bold shadow-md',
               })}
             >
-              <Video className="size-5" /> Open Camera & Record Today's Workout
+              <Video className="size-5" /> Start workout
             </Link>
           </div>
         ) : null}

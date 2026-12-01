@@ -8,6 +8,13 @@ import '@fontsource-variable/inter'
 import appCss from '../styles.css?url'
 import { BrandMark } from '#/components/brand-mark'
 
+// The public production address. Link-preview crawlers can't fetch localhost, so the image URL
+// must point here even in development. Change it to this deployment's URL once it exists.
+const SITE_URL = 'https://fitstake-two.vercel.app'
+const SITE_TITLE = 'StakeFit - Make showing up the only option'
+const SITE_DESCRIPTION =
+  'Stake SOL on your daily workout. Do it on camera and claim the day back; miss it and lose it.'
+
 export const Route = createRootRoute({
   notFoundComponent: NotFound,
   head: () => ({
@@ -16,12 +23,25 @@ export const Route = createRootRoute({
       { name: 'viewport', content: 'width=device-width, initial-scale=1, viewport-fit=cover' },
       { name: 'theme-color', content: '#070807' },
       { name: 'color-scheme', content: 'dark' },
-      { title: 'StakeFit — lock your word with real stakes' },
+      { title: SITE_TITLE },
+      { name: 'description', content: SITE_DESCRIPTION },
+      // Link previews (WhatsApp, X, LinkedIn, Slack). Crawlers need an absolute image URL.
+      { property: 'og:type', content: 'website' },
+      { property: 'og:site_name', content: 'StakeFit' },
+      { property: 'og:url', content: SITE_URL },
+      { property: 'og:title', content: SITE_TITLE },
+      { property: 'og:description', content: SITE_DESCRIPTION },
+      { property: 'og:image', content: `${SITE_URL}/og-image.png` },
+      { property: 'og:image:width', content: '1200' },
+      { property: 'og:image:height', content: '825' },
       {
-        name: 'description',
-        content:
-          'Lock a commitment pot, win each day back with camera-verified workouts, settle once.',
+        property: 'og:image:alt',
+        content: 'StakeFit: build a great body by working out consistently',
       },
+      { name: 'twitter:card', content: 'summary_large_image' },
+      { name: 'twitter:title', content: SITE_TITLE },
+      { name: 'twitter:description', content: SITE_DESCRIPTION },
+      { name: 'twitter:image', content: `${SITE_URL}/og-image.png` },
     ],
     links: [
       { rel: 'preconnect', href: 'https://fonts.googleapis.com' },

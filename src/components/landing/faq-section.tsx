@@ -1,7 +1,7 @@
 const FAQS = [
   {
     q: 'How does StakeFit work?',
-    a: 'Pick your daily exercise (e.g. Deep Squats 3×15), set your daily stake (e.g. $10/day), and deposit the pot upfront. Complete your daily reps in front of your camera before your local midnight cutoff. Each finished day locks that day’s stake into your Won-Back vault. At the end of your challenge, 100% of your won-back balance is refunded to your card.',
+    a: 'Pick your daily exercise (e.g. Deep Squats 3×15), set a daily stake in SOL (e.g. 0.1 SOL/day), and deposit the whole pot into a Solana escrow program from your Phantom wallet. Complete your reps on camera before your local midnight cutoff and that day is recorded on-chain; you can claim its stake back to your wallet right away. Miss a day and that day’s stake goes to the treasury.',
   },
   {
     q: 'Do I have to put money on the line?',
@@ -13,11 +13,11 @@ const FAQS = [
   },
   {
     q: 'What happens if I miss a day?',
-    a: 'If you fail to finish your required sets before your local midnight cutoff, that day’s daily allocation is permanently forfeited. There are no doctor excuses, rollovers, or pause buttons. The remaining days of your challenge continue normally.',
+    a: 'If you don’t finish your required sets before your local midnight cutoff, that day’s stake can no longer be claimed and is sent to the treasury. Each day is settled once, for exactly one day’s stake. There are no rollovers or pause buttons. The remaining days continue normally.',
   },
   {
-    q: 'How does the refund reach my bank account?',
-    a: 'Your deposit is held safely in automated escrow. When your challenge finishes, 100% of your won-back balance is refunded straight back to the original payment card you used at checkout.',
+    q: 'Who holds my money?',
+    a: 'A Solana program, not us. The escrow can only pay a day’s stake to your wallet (once the day is recorded as completed) or to the treasury (once the day’s deadline has passed). Our server’s only power is recording which days you completed, after it verifies your workout. This build runs on devnet with free test SOL.',
   },
   {
     q: 'Do I need any special hardware or wearables?',

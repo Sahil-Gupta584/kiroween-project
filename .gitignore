@@ -12,3 +12,9 @@ dist-ssr
 __unconfig*
 todos.json
 src/generated
+.vercel
+.env*
+!.env.example
+# Solana keypairs (verifier, deploy wallet). Never commit secret keys.
+*keypair*.json
+verifier.json

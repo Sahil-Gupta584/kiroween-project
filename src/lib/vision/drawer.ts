@@ -157,7 +157,7 @@ export function getExerciseFeedback(
 ): { message: string; isError: boolean } {
   if (!landmarks || landmarks.length === 0) {
     return {
-      message: 'Step into frame — looking for your body…',
+      message: 'Step into frame - looking for your body…',
       isError: true,
     }
   }
@@ -166,9 +166,12 @@ export function getExerciseFeedback(
     if (warning === 'no-body' || warning === 'low-confidence') {
       return { message: 'Hold hand clearly inside the frame', isError: true }
     }
-    return { message: 'Hand tracked — perform the gesture', isError: false }
+    return { message: 'Hand tracked - perform the gesture', isError: false }
   }
 
+  if (warning === 'not-ready' && exerciseType !== 'push_up') {
+    return { message: 'Get into the start position to begin counting', isError: true }
+  }
   // Check specific landmark visibility for standing movements
   const hasUpper = (landmarks[11]?.visibility ?? 0) > 0.4 || (landmarks[12]?.visibility ?? 0) > 0.4
   const hasHips = (landmarks[23]?.visibility ?? 0) > 0.4 || (landmarks[24]?.visibility ?? 0) > 0.4
@@ -184,7 +187,7 @@ export function getExerciseFeedback(
     }
     if (hasUpper && hasHips && hasKnees && !hasAnkles) {
       return {
-        message: 'Hips & knees tracked — squat until thighs are parallel to ground',
+        message: 'Hips & knees tracked - squat until thighs are parallel to ground',
         isError: false,
       }
     }
@@ -200,10 +203,22 @@ export function getExerciseFeedback(
         isError: true,
       }
     }
-    return { message: 'Body tracked — squat until thighs are parallel to ground', isError: false }
+    return { message: 'Body tracked - squat until thighs are parallel to ground', isError: false }
   }
 
   if (exerciseType === 'push_up') {
+    // The evaluator's verdict comes first: MediaPipe can report hips and shoulders on a body
+    // that isn't in a plank (e.g. a standing user's legs), so landmark visibility alone isn't
+    // "in position".
+    if (warning === 'no-body' || warning === 'low-confidence') {
+      return {
+        message: 'Get into a plank, side-on to the camera, with your head to feet in frame',
+        isError: true,
+      }
+    }
+    if (warning === 'not-ready') {
+      return { message: 'Start at the top: arms straight, body straight', isError: true }
+    }
     if (!hasHips || !hasUpper) {
       return {
         message: 'Position camera to your side so shoulders, hips, and knees fit',
@@ -213,7 +228,7 @@ export function getExerciseFeedback(
     if (warning === 'rep-too-fast') {
       return { message: 'Lower chest fully and pause briefly before pushing up', isError: true }
     }
-    return { message: 'In position — lower chest to ground, then press up', isError: false }
+    return { message: 'In position - lower chest to ground, then press up', isError: false }
   }
 
   if (exerciseType === 'leg_raise') {
@@ -225,12 +240,12 @@ export function getExerciseFeedback(
     }
     if (warning === 'rep-too-fast') {
       return {
-        message: 'Lower legs with control — do not let them drop',
+        message: 'Lower legs with control - do not let them drop',
         isError: true,
       }
     }
     return {
-      message: 'Lower abs engaged — raise legs toward 90° then lower smoothly',
+      message: 'Lower abs engaged - raise legs toward 90° then lower smoothly',
       isError: false,
     }
   }

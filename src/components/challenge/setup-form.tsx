@@ -1,22 +1,23 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useState } from 'react'
+import { useNavigate } from '@tanstack/react-router'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
-import { useNavigate } from '@tanstack/react-router'
 import { createChallenge } from '#/lib/server/challenges'
 import { CUSTOM_GESTURE_LABELS } from '#/lib/challenge'
 import type { CustomGesture, ExerciseType } from '#/lib/challenge'
 import { formatSol, shortAddress } from '#/lib/format'
 import { depositWithPhantom } from '#/lib/escrow/deposit-client'
 import { PHANTOM_INSTALL_URL, usePhantomWallet } from '#/lib/escrow/phantom'
-import { DevnetNotice } from './escrow-panel'
 import { Button } from '#/components/ui/button'
 import { Label } from '#/components/ui/label'
 import { Input } from '#/components/ui/input'
-import { ArrowRight, Check, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
+import { DevnetNotice } from './escrow-panel'
 import { ExerciseDrawer, EXERCISE_CATALOG } from './exercise-drawer'
 import type { CatalogExerciseItem } from './exercise-drawer'
 import { ExerciseMascot } from './exercise-mascots'
+import { clearSetupDraft, exerciseItemSchema, readSetupDraft, saveSetupDraft } from './setup-draft'
 import { cn } from '#/lib/utils'
 
 const DURATION_PRESETS = [
@@ -27,18 +28,6 @@ const DURATION_PRESETS = [
 ]
 
 const STAKE_PRESETS = [0.05, 0.1, 0.25, 0.5] // SOL per day
-
-function formatSolAmount(sol: number): string {
-  return formatSol(Math.round((Number.isFinite(sol) ? sol : 0) * 1_000_000_000))
-}
-
-const exerciseItemSchema = z.object({
-  enabled: z.boolean(),
-  exerciseType: z.enum(['squat', 'push_up', 'jumping_jack', 'custom_gesture', 'leg_raise']),
-  customGesture: z.enum(['pinch', 'fist', 'open_hand']).nullable().optional(),
-  targetSets: z.number().int().min(1).max(20),
-  targetReps: z.number().int().min(1).max(500),
-})
 
 const setupSchema = z
   .object({
@@ -60,18 +49,38 @@ type SetupValues = z.output<typeof setupSchema>
 
 const LATE_HOUR = 20
 
+// One question per screen. Fields are validated per screen so a user can't move past a bad
+// value; the review screen submits the whole schema.
+const STEP_FIELDS = [['totalDays'], ['dailyStakeSol'], ['exercises'], []] as const
+const STEP_COUNT = STEP_FIELDS.length
+const LAST_STEP = STEP_COUNT - 1
+
+function formatSolAmount(sol: number): string {
+  return formatSol(Math.round((Number.isFinite(sol) ? sol : 0) * 1_000_000_000))
+}
+
 export function SetupForm() {
-  const [submitError, setSubmitError] = useState<string | null>(null)
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
-  const late = new Date().getHours() >= LATE_HOUR
   const navigate = useNavigate()
   const wallet = usePhantomWallet()
+  const [submitError, setSubmitError] = useState<string | null>(null)
+  const [isDrawerOpen, setIsDrawerOpen] = useState(false)
+  const [draftRestored, setDraftRestored] = useState(false)
+  const [step, setStep] = useState(0)
+  const stepRefs = [
+    useRef<HTMLElement>(null),
+    useRef<HTMLElement>(null),
+    useRef<HTMLElement>(null),
+    useRef<HTMLElement>(null),
+  ]
+  const late = new Date().getHours() >= LATE_HOUR
 
   const {
     register,
     handleSubmit,
     watch,
     setValue,
+    reset,
+    trigger,
     formState: { errors, isSubmitting },
   } = useForm<SetupInput, unknown, SetupValues>({
     resolver: zodResolver(setupSchema),
@@ -88,6 +97,49 @@ export function SetupForm() {
       })),
     },
   })
+
+  // localStorage only exists in the browser, so the draft is restored after hydration.
+  useEffect(() => {
+    const draft = readSetupDraft()
+    if (draft) reset(draft)
+    setDraftRestored(true)
+  }, [reset])
+
+  const isFirstRender = useRef(true)
+  useEffect(() => {
+    if (isFirstRender.current) {
+      isFirstRender.current = false
+      return
+    }
+    // Move focus to the new question so keyboard and screen-reader users land on it.
+    stepRefs[step].current?.focus()
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }, [step])
+
+  async function goNext() {
+    const valid = await trigger([...STEP_FIELDS[step]])
+    if (valid) setStep((current) => Math.min(current + 1, LAST_STEP))
+  }
+
+  function goBack() {
+    setStep((current) => Math.max(current - 1, 0))
+  }
+
+  // Saving starts only after the restore, so the defaults never overwrite a stored draft.
+  useEffect(() => {
+    if (!draftRestored) return
+    const subscription = watch((values) => {
+      const parsed = setupSchema.safeParse(values)
+      if (!parsed.success) return
+      saveSetupDraft({
+        totalDays: parsed.data.totalDays,
+        dailyStakeSol: parsed.data.dailyStakeSol,
+        exercises: parsed.data.exercises,
+        startDayOffset: parsed.data.startDayOffset === 1 ? '1' : '0',
+      })
+    })
+    return () => subscription.unsubscribe()
+  }, [draftRestored, watch])
 
   const totalDays = watch('totalDays') || 30
   const dailyStake = watch('dailyStakeSol') || 0
@@ -153,6 +205,7 @@ export function SetupForm() {
     try {
       localStorage.setItem('stakefit:active-routine', JSON.stringify(selectedExercises))
     } catch (error) {
+      // Only a local cache for the record screen; the server has the routine.
       console.error('[setup] could not cache the routine locally:', error)
     }
 
@@ -173,6 +226,8 @@ export function SetupForm() {
           walletAddress,
         },
       })
+      // The challenge now exists server-side; a stale draft would re-open onboarding later.
+      clearSetupDraft()
       await depositWithPhantom(prepared)
       void navigate({ to: '/dashboard' })
     } catch (error) {
@@ -185,33 +240,48 @@ export function SetupForm() {
 
   return (
     <>
-      {/* Commitment Terms Status Summary Pill */}
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#0d1b2a14] bg-white/70 px-4 py-3 sm:px-5 backdrop-blur-sm shadow-2xs">
-        <div className="flex items-center gap-2.5">
-          <span className="relative flex size-2.5">
-            <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-            <span className="relative inline-flex size-2.5 rounded-full bg-emerald-600" />
-          </span>
-          <span className="font-mono text-xs font-bold uppercase tracking-wider text-[#0d1b2a]">
-            Commitment Terms
-          </span>
+      {/* Progress: one question per screen */}
+      <div className="mb-8 flex items-center gap-3">
+        <div
+          role="progressbar"
+          aria-label="Setup progress"
+          aria-valuemin={1}
+          aria-valuemax={STEP_COUNT}
+          aria-valuenow={step + 1}
+          className="h-3 flex-1 overflow-hidden rounded-full bg-[#0d1b2a14]"
+        >
+          <div
+            className="h-full rounded-full bg-[#2b66f2] motion-safe:transition-[width] motion-safe:duration-300"
+            style={{ width: `${((step + 1) / STEP_COUNT) * 100}%` }}
+          />
         </div>
-        <div className="flex flex-wrap items-center gap-2 font-mono text-xs font-semibold text-[#5a6678]">
-          <span className="font-bold text-[#0d1b2a]">{totalDays}d</span>
-          <span>/</span>
-          <span className="font-bold text-[#2b66f2]">{formatSolAmount(dailyStake)}/day</span>
-          <span>/</span>
-          <span className="font-bold text-[#0d1b2a]">{activeExercises.length} movements</span>
-          <span>/</span>
-          <span className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800">
-            Pot: {formatSolAmount(total)}
-          </span>
-        </div>
+        <span className="shrink-0 font-mono text-xs font-bold text-[#5a6678]">
+          {step + 1}/{STEP_COUNT}
+        </span>
       </div>
+      <p role="status" aria-live="polite" className="sr-only">
+        Question {step + 1} of {STEP_COUNT}
+      </p>
 
-      <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-10 sm:space-y-12">
+      <form
+        onSubmit={
+          step < LAST_STEP
+            ? (event) => {
+                // Enter in a number field moves forward instead of submitting the whole setup.
+                event.preventDefault()
+                void goNext()
+              }
+            : handleSubmit(onSubmit)
+        }
+        noValidate
+        className="space-y-8"
+      >
         {/* Step 1: Duration Horizon */}
-        <section className="space-y-4">
+        <section
+          ref={stepRefs[0]}
+          tabIndex={-1}
+          className={cn('space-y-4 outline-none', step !== 0 && 'hidden')}
+        >
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#2b66f2]/10 font-mono text-xs font-bold text-[#2b66f2] ring-1 ring-[#2b66f2]/20">
@@ -231,7 +301,6 @@ export function SetupForm() {
             </span>
           </div>
 
-          {/* 4-Tile Duration Grid */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 pt-1">
             {DURATION_PRESETS.map((preset) => {
               const isSelected = totalDays === preset.days
@@ -271,7 +340,6 @@ export function SetupForm() {
             })}
           </div>
 
-          {/* Custom Duration Input */}
           <div className="flex items-center gap-2.5 pt-1.5 text-xs text-[#5a6678]">
             <span className="font-semibold uppercase tracking-wider text-[0.7rem] text-[#0d1b2a]">
               Or custom duration:
@@ -282,6 +350,7 @@ export function SetupForm() {
                 type="number"
                 min={1}
                 max={365}
+                aria-label="Custom duration in days"
                 {...register('totalDays', { valueAsNumber: true })}
                 className="h-8 px-2 text-center text-xs font-mono font-bold bg-white border-[#0d1b2a18] rounded-xl focus:border-[#2b66f2]"
               />
@@ -295,11 +364,12 @@ export function SetupForm() {
           ) : null}
         </section>
 
-        {/* Clean Divider Line */}
-        <div className="border-t border-[#0d1b2a14]" />
-
         {/* Step 2: Daily Stake */}
-        <section className="space-y-4">
+        <section
+          ref={stepRefs[1]}
+          tabIndex={-1}
+          className={cn('space-y-4 outline-none', step !== 1 && 'hidden')}
+        >
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#2b66f2]/10 font-mono text-xs font-bold text-[#2b66f2] ring-1 ring-[#2b66f2]/20">
@@ -319,7 +389,6 @@ export function SetupForm() {
             </span>
           </div>
 
-          {/* Integrated Presets & Custom Stake Picker */}
           <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#5a6678] mr-1">
               Presets:
@@ -367,11 +436,12 @@ export function SetupForm() {
           ) : null}
         </section>
 
-        {/* Clean Divider Line */}
-        <div className="border-t border-[#0d1b2a14]" />
-
         {/* Step 3: Exercise Routine */}
-        <section className="space-y-4">
+        <section
+          ref={stepRefs[2]}
+          tabIndex={-1}
+          className={cn('space-y-4 outline-none', step !== 2 && 'hidden')}
+        >
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-start gap-3">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-[#2b66f2]/10 font-mono text-xs font-bold text-[#2b66f2] ring-1 ring-[#2b66f2]/20">
@@ -392,6 +462,17 @@ export function SetupForm() {
             </span>
           </div>
 
+          <div className="rounded-2xl border border-[#2b66f2]/20 bg-[#2b66f2]/5 p-4">
+            <p className="font-display text-base font-extrabold text-[#2b66f2]">
+              Consistency over intensity.
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-[#0d1b2a]">
+              Pick a routine you can finish on your worst day, not your best. A short workout you do
+              every day beats a hard one you skip, and every skipped day costs you{' '}
+              {formatSolAmount(dailyStake)}.
+            </p>
+          </div>
+
           {errors.exercises ? (
             <p
               role="alert"
@@ -401,7 +482,6 @@ export function SetupForm() {
             </p>
           ) : null}
 
-          {/* Active Routine Cards */}
           <div className="space-y-2.5 pt-1">
             {EXERCISE_CATALOG.map((cat, idx) => {
               const isEnabled = exercises[idx]?.enabled ?? false
@@ -446,7 +526,6 @@ export function SetupForm() {
                     </div>
                   </div>
 
-                  {/* Compact Sets & Reps Inputs + Remove Button */}
                   <div className="flex items-center justify-between sm:justify-end gap-2.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#0d1b2a08]">
                     <div className="flex items-center gap-1.5">
                       <div className="flex items-center gap-1">
@@ -483,6 +562,7 @@ export function SetupForm() {
 
                       {cat.type === 'custom_gesture' ? (
                         <select
+                          aria-label="Hand gesture"
                           className="h-8 rounded-lg border border-[#0d1b2a18] bg-white px-1.5 text-[0.7rem] font-semibold text-[#0d1b2a]"
                           {...register(`exercises.${idx}.customGesture` as const)}
                         >
@@ -504,6 +584,7 @@ export function SetupForm() {
                       }
                       className="p-1.5 rounded-lg text-[#5a6678] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                       title="Remove exercise"
+                      aria-label={`Remove ${cat.name}`}
                     >
                       <Trash2 className="size-4" />
                     </button>
@@ -513,7 +594,6 @@ export function SetupForm() {
             })}
           </div>
 
-          {/* Plus Button to Open Bottom Drawer */}
           <button
             type="button"
             onClick={() => setIsDrawerOpen(true)}
@@ -524,18 +604,33 @@ export function SetupForm() {
           </button>
         </section>
 
-        {/* Clean Divider Line */}
-        <div className="border-t border-[#0d1b2a14]" />
+        {step < LAST_STEP ? (
+          <div className="flex gap-3">
+            {step > 0 ? <PrevButton onClick={goBack} /> : null}
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="flex-1 py-4 text-base font-bold shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              Next <ArrowRight className="size-4" />
+            </Button>
+          </div>
+        ) : null}
 
-        {/* Step 4: Commitment Review & Escrow Deposit */}
-        <section className="space-y-5">
+        {/* Step 4: Review and deposit */}
+        <section
+          ref={stepRefs[3]}
+          tabIndex={-1}
+          className={cn('space-y-5 outline-none', step !== 3 && 'hidden')}
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="grid size-6 place-items-center rounded-full bg-[#2b66f2] text-white shadow-xs">
                 <Sparkles className="size-3.5" />
               </span>
               <h2 className="font-display text-base font-bold text-[#0d1b2a] sm:text-lg">
-                Commitment Summary & Guarantee
+                Review your commitment
               </h2>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
@@ -543,22 +638,19 @@ export function SetupForm() {
             </div>
           </div>
 
-          {/* User-Requested Exact Statement */}
           <div className="rounded-2xl border border-[#0d1b2a14] bg-white/70 p-4 sm:p-5 space-y-2.5 shadow-2xs">
             <p className="text-sm sm:text-base font-bold text-[#0d1b2a] leading-relaxed">
-              You are staking{' '}
-              <span className="font-mono text-[#2b66f2]">{formatSolAmount(dailyStake)}</span> daily
-              for{' '}
+              Every day for{' '}
               <span className="text-[#0d1b2a] underline decoration-[#2b66f2] underline-offset-4">
                 {durationLabel}
               </span>
-              . Each day you complete on camera, you can claim that day&apos;s stake back to your
-              wallet. Each day you miss, its{' '}
+              , record your workout on camera before midnight. Each completed day, you claim{' '}
+              <span className="font-mono text-[#2b66f2]">{formatSolAmount(dailyStake)}</span> back
+              to your wallet. Each day you miss, its{' '}
               <span className="font-mono text-rose-600">{formatSolAmount(dailyStake)}</span> goes to
               the treasury.
             </p>
 
-            {/* Daily Exercise Sequence */}
             <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#0d1b2a0a]">
               <span className="text-[0.65rem] font-bold text-[#5a6678] uppercase tracking-wider">
                 Daily Sequence:
@@ -580,26 +672,29 @@ export function SetupForm() {
             </div>
           </div>
 
-          {/* Escrow Pot Banner */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 p-4 sm:p-5">
-            <div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/10 p-4">
               <span className="text-[0.7rem] font-bold uppercase tracking-wider text-emerald-800">
-                Total deposit into the escrow program
+                Deposit today
               </span>
-              <p className="mt-0.5 font-mono text-2xl sm:text-3xl font-extrabold text-[#0d1b2a]">
+              <p className="mt-0.5 font-mono text-2xl font-extrabold text-[#0d1b2a]">
                 {formatSolAmount(total)}
               </p>
-              <p className="text-[0.72rem] text-emerald-800 mt-0.5">
-                {formatSolAmount(dailyStake)} × {totalDays} days, held by a Solana program, not by
-                us. Our server records each completed day; the program pays it back when you claim.
+              <p className="text-[0.7rem] text-emerald-800">
+                {formatSolAmount(dailyStake)} × {totalDays} days, held by a Solana program
               </p>
             </div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-800 shrink-0">
-              <Check className="size-4" /> Claim daily
+            <div className="rounded-2xl border border-rose-500/20 bg-rose-50 p-4">
+              <span className="text-[0.7rem] font-bold uppercase tracking-wider text-rose-800">
+                Show up every day
+              </span>
+              <p className="mt-0.5 font-mono text-2xl font-extrabold text-[#0d1b2a]">
+                {formatSolAmount(total)}
+              </p>
+              <p className="text-[0.7rem] text-rose-800">claimed back, nothing lost</p>
             </div>
           </div>
 
-          {/* Start Date Offset Radios */}
           <div className="space-y-1.5">
             <Label className="text-[0.7rem] font-bold text-[#5a6678] uppercase tracking-wider">
               Start Date
@@ -641,7 +736,12 @@ export function SetupForm() {
             ) : (
               <>
                 Phantom is not installed.{' '}
-                <a href={PHANTOM_INSTALL_URL} target="_blank" rel="noreferrer" className="font-bold underline">
+                <a
+                  href={PHANTOM_INSTALL_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-bold underline"
+                >
                   Install Phantom
                 </a>{' '}
                 to deposit.
@@ -658,22 +758,22 @@ export function SetupForm() {
             </p>
           ) : null}
 
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            className="w-full py-4 text-base shadow-sm flex items-center justify-center gap-2 font-bold cursor-pointer"
-            disabled={isSubmitting || activeExercises.length === 0 || !wallet.available}
-          >
-            {isSubmitting
-              ? 'Waiting for Phantom…'
-              : `Lock in and deposit ${formatSolAmount(total)}`}{' '}
-            <ArrowRight className="size-4" />
-          </Button>
+          <div className="flex gap-3">
+            <PrevButton onClick={goBack} />
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              className="flex-1 py-4 text-base shadow-sm flex items-center justify-center gap-2 font-bold cursor-pointer"
+              disabled={isSubmitting || activeExercises.length === 0 || !wallet.available}
+            >
+              {isSubmitting ? 'Waiting for Phantom…' : `Deposit ${formatSolAmount(total)}`}{' '}
+              <ArrowRight className="size-4" />
+            </Button>
+          </div>
         </section>
       </form>
 
-      {/* Bottom Movement Pool Drawer */}
       <ExerciseDrawer
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
@@ -687,5 +787,19 @@ export function SetupForm() {
         onUpdateExercise={handleUpdateExerciseFromDrawer}
       />
     </>
+  )
+}
+
+function PrevButton({ onClick }: { onClick: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="lg"
+      onClick={onClick}
+      className="py-4 text-base font-bold flex items-center justify-center gap-2 cursor-pointer"
+    >
+      <ArrowLeft className="size-4" /> Prev
+    </Button>
   )
 }

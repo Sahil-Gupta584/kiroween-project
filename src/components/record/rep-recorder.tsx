@@ -67,7 +67,9 @@ export function RepRecorder({
     message: 'Looking for your body…',
     isError: false,
   })
-  const [isWideFraming, setIsWideFraming] = useState(false)
+  // The camera's real width/height. The preview uses it so the user sees the exact frame the
+  // model analyzes; a fixed box with object-cover cropped most of a portrait phone stream.
+  const [videoAspect, setVideoAspect] = useState<number | null>(null)
 
   const currentExercise = routineList[currentExerciseIdx] ?? routineList[0]
   const currentTargetSets = currentExercise.targetSets
@@ -287,19 +289,9 @@ export function RepRecorder({
     let stream: MediaStream
     try {
       stream = await navigator.mediaDevices.getUserMedia({
-        video: isPortrait
-          ? {
-              facingMode: { ideal: 'user' },
-              aspectRatio: { ideal: 4 / 3 },
-              width: { ideal: 1280 },
-              height: { ideal: 960 },
-            }
-          : {
-              facingMode: { ideal: 'user' },
-              aspectRatio: { ideal: 16 / 9 },
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
+        // No size or aspect ratio: the browser crops the sensor to meet them, which cut the user's
+        // head and feet off. The camera's default mode is its widest view.
+        video: { facingMode: { ideal: 'user' } },
         audio: false,
       })
     } catch (cause) {
@@ -438,6 +430,8 @@ export function RepRecorder({
       if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
         canvas.width = video.videoWidth
         canvas.height = video.videoHeight
+        // Also runs when the phone rotates, since the stream's dimensions flip.
+        setVideoAspect(video.videoWidth / video.videoHeight)
       }
       const ctx = canvas.getContext('2d')
       if (ctx) {
@@ -690,34 +684,41 @@ export function RepRecorder({
         </div>
       ) : null}
 
-      {/* Squat Framing Helper Tip & Toggle */}
       {currentExercise.exerciseType === 'squat' && isLive ? (
-        <div className="mx-auto mb-2 flex max-w-lg items-center justify-between rounded-xl border border-blue-200/80 bg-blue-50/80 px-3.5 py-1.5 text-xs text-blue-900 shadow-2xs">
-          <span className="flex items-center gap-1.5">
-            <span>💡</span>
-            <span>
-              <strong>Squat Setup:</strong> Step back ~5–6 ft & tilt screen down so hips fit.
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setIsWideFraming((w) => !w)}
-            className="ml-2 shrink-0 font-bold underline hover:text-[#2b66f2] cursor-pointer text-[0.72rem]"
-          >
-            {isWideFraming ? 'Switch to Portrait' : 'Expand Full Width'}
-          </button>
-        </div>
+        <p className="mx-auto mb-2 max-w-lg rounded-xl border border-blue-200/80 bg-blue-50/80 px-3.5 py-1.5 text-xs text-blue-900">
+          <strong>Squat setup:</strong> Step back about 2 m and tilt the screen down so your hips
+          and knees are in the frame.
+        </p>
       ) : null}
 
       {/* Camera Component */}
+      {currentExercise.exerciseType === 'push_up' && isLive ? (
+        <p className="mx-auto mb-2 max-w-lg rounded-xl border border-blue-200/80 bg-blue-50/80 px-3.5 py-1.5 text-xs text-blue-900">
+          <strong>Push-up setup:</strong> Prop your phone on the floor about 2 m to your side,
+          turned sideways with auto-rotate on, so your whole body from head to feet is in the frame.
+          Start at the top position.
+        </p>
+      ) : null}
+
       <div
         className={`relative mx-auto overflow-hidden rounded-3xl border border-[#0d1b2a20] bg-[#0d1b2a] shadow-2xl transition-all duration-300 ${
-          isPortrait && !isWideFraming
-            ? 'aspect-[3/4] max-w-md sm:max-w-lg'
-            : isCustomGesture
-              ? 'aspect-square max-w-md'
-              : 'aspect-[16/9] max-w-2xl'
+          videoAspect
+            ? ''
+            : isPortrait
+              ? 'aspect-[3/4] max-w-md sm:max-w-lg'
+              : isCustomGesture
+                ? 'aspect-square max-w-md'
+                : 'aspect-[16/9] max-w-2xl'
         }`}
+        style={
+          videoAspect
+            ? {
+                aspectRatio: videoAspect,
+                // Fit within 90% of the screen height without distorting or cropping the frame.
+                width: `min(100%, calc(90dvh * ${videoAspect}))`,
+              }
+            : undefined
+        }
       >
         <video
           ref={videoRef}

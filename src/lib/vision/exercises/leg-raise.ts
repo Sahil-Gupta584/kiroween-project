@@ -1,40 +1,38 @@
-import { angleAt, bestSide } from '../geometry'
+import { isHeadTracked, isTorsoHorizontal, trackedAngles } from '../geometry'
 import type { FrameEval, Landmark } from '../types'
 
 // Shoulder(11/12) -> Hip(23/24) -> Ankle(27/28)
-const SIDES: ReadonlyArray<readonly [number, number, number]> = [
+const SIDES = [
   [11, 23, 27],
   [12, 24, 28],
-]
+] as const
+
+const UP_MAX_DEG = 115
+const DOWN_MIN_DEG = 145
+// In normalized coords smaller y is higher; ankles this far above the hips count as raised.
+const ELEVATED_BY = 0.15
+
+const NOT_VISIBLE: FrameEval = { phase: null, confidence: 0, visible: false }
 
 /**
- * Evaluates lying leg raises.
- * The user lies supine on a mat.
- * - Phase 'a' (down): Legs extended horizontally near the floor (angle >= 140° or ankles near hip height).
- * - Phase 'b' (up): Legs raised towards 90° vertical (angle <= 115° or ankles elevated well above hips).
+ * Lying leg raises, user supine on a mat.
+ * - 'a' (down): legs extended near the floor.
+ * - 'b' (up): legs raised towards vertical.
+ * The user must be lying down (torso horizontal) with the head in frame, and every visible
+ * leg must agree. Standing and lifting a knee, or a skeleton fitted onto the legs, can't count.
  */
 export function evaluateLegRaise(lm: Landmark[] | null): FrameEval {
-  if (!lm) return { phase: 'a', confidence: 0, visible: false }
+  if (!lm) return NOT_VISIBLE
+  if (!isHeadTracked(lm) || !isTorsoHorizontal(lm)) return NOT_VISIBLE
+  const legs = trackedAngles(lm, SIDES)
+  if (legs.length === 0) return NOT_VISIBLE
 
-  const side = bestSide(lm, SIDES)
-  if (!side) return { phase: 'a', confidence: 0, visible: false }
-
-  const [shoulderIdx, hipIdx, ankleIdx] = side
-  const shoulder = lm[shoulderIdx]
-  const hip = lm[hipIdx]
-  const ankle = lm[ankleIdx]
-
-  const confidence = Math.min(shoulder.visibility ?? 1, hip.visibility ?? 1, ankle.visibility ?? 1)
-
-  const angle = angleAt(shoulder, hip, ankle)
-
-  // In video coordinates, smaller y is higher up towards the top of the frame.
-  const anklesElevated = ankle.y < hip.y - 0.15
-  const isUp = angle <= 115 || anklesElevated
-
-  return {
-    phase: isUp ? 'b' : 'a',
-    confidence,
-    visible: confidence > 0.4,
+  const isUp = (leg: (typeof legs)[number]) => {
+    const [, hip, ankle] = leg.points
+    return leg.angle <= UP_MAX_DEG || ankle.y < hip.y - ELEVATED_BY
   }
+  const isDown = (leg: (typeof legs)[number]) => !isUp(leg) && leg.angle >= DOWN_MIN_DEG
+
+  const phase = legs.every(isUp) ? 'b' : legs.every(isDown) ? 'a' : null
+  return { phase, confidence: Math.min(...legs.map((leg) => leg.confidence)), visible: true }
 }
