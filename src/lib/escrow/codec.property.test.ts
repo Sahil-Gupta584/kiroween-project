@@ -20,11 +20,14 @@ const challengeAccount: fc.Arbitrary<EscrowChallengeAccount> = fc
   .record({
     user: fc.uint8Array({ minLength: 32, maxLength: 32 }),
     challengeId: fc.uint8Array({ minLength: 16, maxLength: 16 }),
-    // Up to 1,000 SOL a day, as in the setup form.
-    dailyStakeLamports: fc.bigInt({ min: 1n, max: 1_000_000_000_000n }),
+    mint: fc.uint8Array({ minLength: 32, maxLength: 32 }),
+    rentPayer: fc.uint8Array({ minLength: 32, maxLength: 32 }),
+    // Beyond the $100/day form limit, to cover any amount the program accepts.
+    dailyStakeUnits: fc.bigInt({ min: 1n, max: 1_000_000_000_000n }),
     day1DeadlineUnix: fc.bigInt({ min: 1_600_000_000n, max: 2_100_000_000n }),
     states: fc.array(dayState, { minLength: 1, maxLength: MAX_DAYS }),
     bump: fc.integer({ min: 0, max: 255 }),
+    vaultBump: fc.integer({ min: 0, max: 255 }),
   })
   .map(({ states, ...rest }) => ({
     ...rest,
@@ -46,15 +49,15 @@ describe('escrow codec properties', () => {
     )
   })
 
-  it('accounts for every lamport: claimed + forfeited + held equals the deposit', () => {
+  it('accounts for every unit: claimed + forfeited + held equals the deposit', () => {
     fc.assert(
       fc.property(
-        challengeAccount.filter((a) => a.dailyStakeLamports * BigInt(a.totalDays) < 2n ** 53n),
+        challengeAccount.filter((a) => a.dailyStakeUnits * BigInt(a.totalDays) < 2n ** 53n),
         (account) => {
           const s = summarizeEscrow(account)
-          expect(s.claimedLamports + s.forfeitedLamports + s.heldLamports).toBe(s.totalLamports)
-          expect(s.claimableLamports).toBeLessThanOrEqual(s.heldLamports)
-          expect(s.heldLamports).toBeGreaterThanOrEqual(0)
+          expect(s.claimedUnits + s.forfeitedUnits + s.heldUnits).toBe(s.totalUnits)
+          expect(s.claimableUnits).toBeLessThanOrEqual(s.heldUnits)
+          expect(s.heldUnits).toBeGreaterThanOrEqual(0)
         },
       ),
       { numRuns: 300 },

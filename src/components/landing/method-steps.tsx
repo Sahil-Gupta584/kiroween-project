@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ArrowRight, Check, Flame } from 'lucide-react'
-import { formatSol } from '#/lib/format'
+import { formatUSD } from '#/lib/format'
 
-const sol = (amount: number) => formatSol(Math.round(amount * 1_000_000_000))
+const usd = formatUSD
 
 const STEPS = [
   {
@@ -14,7 +14,7 @@ const STEPS = [
   {
     num: '02',
     title: 'Stake real skin in the game',
-    desc: 'Deposit your stake in SOL into a Solana escrow program. It holds the funds, not us.',
+    desc: 'Deposit your stake in USDC into a Solana escrow program. It holds the funds, not us.',
   },
   {
     num: '03',
@@ -33,11 +33,11 @@ const STEPS = [
   },
 ]
 
-const STAKE_OPTIONS = [0.05, 0.1, 0.25, 0.5] // SOL per day
+const STAKE_OPTIONS = [1, 2, 5, 10] // USDC per day
 const DURATION_OPTIONS = [7, 14, 21, 30]
 
 export function MethodSteps() {
-  const [dailyStake, setDailyStake] = useState<number>(0.1)
+  const [dailyStake, setDailyStake] = useState<number>(5)
   const [durationDays, setDurationDays] = useState<number>(14)
   const total = dailyStake * durationDays
 
@@ -52,7 +52,7 @@ export function MethodSteps() {
             How the StakeFit method works.
           </h2>
           <p className="mt-3 text-sm text-[#5a6678] sm:text-base">
-            From staking SOL in an on-chain escrow to camera-verified reps and claiming each
+            From staking USDC in an on-chain escrow to camera-verified reps and claiming each
             completed day back to your wallet.
           </p>
         </div>
@@ -90,7 +90,7 @@ export function MethodSteps() {
 
               <div>
                 <label className="text-xs font-bold uppercase tracking-wider text-[#5a6678]">
-                  Daily Stake: {sol(dailyStake)} / day
+                  Daily Stake: {usd(dailyStake)} / day
                 </label>
                 <div className="mt-2 flex flex-wrap gap-2">
                   {STAKE_OPTIONS.map((val) => (
@@ -104,7 +104,7 @@ export function MethodSteps() {
                           : 'border-[#0d1b2a14] bg-[#faf8f5] text-[#0d1b2a] hover:border-[#2b66f2] hover:bg-white'
                       }`}
                     >
-                      {sol(val)}
+                      {usd(val)}
                     </button>
                   ))}
                 </div>
@@ -138,9 +138,9 @@ export function MethodSteps() {
               <span className="text-xs font-bold uppercase tracking-wider text-[#5a6678]">
                 Total Upfront Pot
               </span>
-              <p className="mt-1 font-mono text-4xl font-extrabold text-[#0d1b2a]">{sol(total)}</p>
+              <p className="mt-1 font-mono text-4xl font-extrabold text-[#0d1b2a]">{usd(total)}</p>
               <p className="mt-1 text-xs text-[#5a6678]">
-                {sol(dailyStake)} × {durationDays} days in escrow
+                {usd(dailyStake)} × {durationDays} days in escrow
               </p>
 
               <div className="mt-4 rounded-xl border border-emerald-500/20 bg-emerald-500/10 p-3 text-xs text-emerald-800">
@@ -148,7 +148,7 @@ export function MethodSteps() {
                   <Check className="size-4 shrink-0" /> Claim as you go:
                 </div>
                 <p className="mt-1 text-[0.7rem] leading-relaxed">
-                  Every day you complete on camera, you can claim {sol(dailyStake)} back to your
+                  Every day you complete on camera, you can claim {usd(dailyStake)} back to your
                   wallet. Complete every day and you get it all back.
                 </p>
               </div>

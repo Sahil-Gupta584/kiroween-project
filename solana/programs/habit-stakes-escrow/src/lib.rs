@@ -1,8 +1,10 @@
 use anchor_lang::prelude::*;
-use anchor_lang::system_program;
+use anchor_spl::token_interface::{
+    self, CloseAccount, Mint, TokenAccount, TokenInterface, TransferChecked,
+};
 
-// Placeholder. `anchor keys sync` replaces it with the generated program id.
-declare_id!("6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt");
+// Replaced by `anchor keys sync` with the generated program id.
+declare_id!("8mRjxKZa4E8aGNiRSaApNJJtGxB8d3g6h8yxfLwv9q5a");
 
 pub const MAX_DAYS: u16 = 365;
 pub const BITMAP_LEN: usize = 46; // ceil(365 / 8)
@@ -14,6 +16,9 @@ pub const DEADLINE_GRACE_SECONDS: i64 = 7_200;
 // Day 1 starts today or tomorrow, so its deadline is never more than ~48h away.
 pub const MAX_DAY1_DEADLINE_AHEAD_SECONDS: i64 = 3 * SECONDS_PER_DAY;
 
+// Stakes are SPL tokens (devnet USDC). Each challenge's stake sits in a vault token account
+// owned by the challenge PDA. The verifier pays every fee and rent deposit, so users need only
+// the token, not SOL; the rent goes back to whoever paid it when the challenge is closed.
 #[program]
 pub mod habit_stakes_escrow {
     use super::*;
@@ -27,6 +32,7 @@ pub mod habit_stakes_escrow {
         config.admin = ctx.accounts.admin.key();
         config.verifier = verifier;
         config.treasury = treasury;
+        config.mint = ctx.accounts.mint.key();
         config.bump = ctx.bumps.config;
         Ok(())
     }
@@ -59,20 +65,25 @@ pub mod habit_stakes_escrow {
             .checked_mul(total_days as u64)
             .ok_or(EscrowError::Overflow)?;
 
-        system_program::transfer(
+        token_interface::transfer_checked(
             CpiContext::new(
-                ctx.accounts.system_program.to_account_info(),
-                system_program::Transfer {
-                    from: ctx.accounts.user.to_account_info(),
-                    to: ctx.accounts.challenge.to_account_info(),
+                ctx.accounts.token_program.to_account_info(),
+                TransferChecked {
+                    from: ctx.accounts.user_token.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    to: ctx.accounts.vault.to_account_info(),
+                    authority: ctx.accounts.user.to_account_info(),
                 },
             ),
             total,
+            ctx.accounts.mint.decimals,
         )?;
 
         let challenge = &mut ctx.accounts.challenge;
         challenge.user = ctx.accounts.user.key();
         challenge.challenge_id = challenge_id;
+        challenge.mint = ctx.accounts.mint.key();
+        challenge.rent_payer = ctx.accounts.verifier.key();
         challenge.daily_stake = daily_stake;
         challenge.total_days = total_days;
         challenge.day1_deadline = day1_deadline;
@@ -80,6 +91,7 @@ pub mod habit_stakes_escrow {
         challenge.claimed = [0; BITMAP_LEN];
         challenge.forfeited = [0; BITMAP_LEN];
         challenge.bump = ctx.bumps.challenge;
+        challenge.vault_bump = ctx.bumps.vault;
         Ok(())
     }
 
@@ -115,10 +127,23 @@ pub mod habit_stakes_escrow {
             .daily_stake
             .checked_mul(days)
             .ok_or(EscrowError::Overflow)?;
-        move_lamports(
-            &challenge.to_account_info(),
-            &ctx.accounts.user.to_account_info(),
+        let (user, challenge_id, bump) = (challenge.user, challenge.challenge_id, challenge.bump);
+        let bump_seed = [bump];
+        let seeds: &[&[u8]] = &[b"challenge", user.as_ref(), challenge_id.as_ref(), &bump_seed];
+
+        token_interface::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                TransferChecked {
+                    from: ctx.accounts.vault.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    to: ctx.accounts.user_token.to_account_info(),
+                    authority: ctx.accounts.challenge.to_account_info(),
+                },
+                &[seeds],
+            ),
             amount,
+            ctx.accounts.mint.decimals,
         )
     }
 
@@ -137,10 +162,23 @@ pub mod habit_stakes_escrow {
 
         set_bit(&mut challenge.forfeited, index);
         let amount = challenge.daily_stake;
-        move_lamports(
-            &challenge.to_account_info(),
-            &ctx.accounts.treasury.to_account_info(),
+        let (user, challenge_id, bump) = (challenge.user, challenge.challenge_id, challenge.bump);
+        let bump_seed = [bump];
+        let seeds: &[&[u8]] = &[b"challenge", user.as_ref(), challenge_id.as_ref(), &bump_seed];
+
+        token_interface::transfer_checked(
+            CpiContext::new_with_signer(
+                ctx.accounts.token_program.to_account_info(),
+                TransferChecked {
+                    from: ctx.accounts.vault.to_account_info(),
+                    mint: ctx.accounts.mint.to_account_info(),
+                    to: ctx.accounts.treasury_token.to_account_info(),
+                    authority: ctx.accounts.challenge.to_account_info(),
+                },
+                &[seeds],
+            ),
             amount,
+            ctx.accounts.mint.decimals,
         )
     }
 
@@ -153,8 +191,22 @@ pub mod habit_stakes_escrow {
                 EscrowError::ChallengeNotFinished
             );
         }
-        // `close = user` returns the remaining rent deposit to the user.
-        Ok(())
+
+        let (user, challenge_id, bump) = (challenge.user, challenge.challenge_id, challenge.bump);
+        let bump_seed = [bump];
+        let seeds: &[&[u8]] = &[b"challenge", user.as_ref(), challenge_id.as_ref(), &bump_seed];
+
+        // Every day was paid out or forfeited, so the vault is empty and can be closed. Both rent
+        // deposits go back to whoever paid them (`close = rent_payer` on the challenge).
+        token_interface::close_account(CpiContext::new_with_signer(
+            ctx.accounts.token_program.to_account_info(),
+            CloseAccount {
+                account: ctx.accounts.vault.to_account_info(),
+                destination: ctx.accounts.rent_payer.to_account_info(),
+                authority: ctx.accounts.challenge.to_account_info(),
+            },
+            &[seeds],
+        ))
     }
 }
 
@@ -164,6 +216,7 @@ pub struct Config {
     pub admin: Pubkey,
     pub verifier: Pubkey,
     pub treasury: Pubkey,
+    pub mint: Pubkey,
     pub bump: u8,
 }
 
@@ -172,6 +225,8 @@ pub struct Config {
 pub struct Challenge {
     pub user: Pubkey,
     pub challenge_id: [u8; 16],
+    pub mint: Pubkey,
+    pub rent_payer: Pubkey,
     pub daily_stake: u64,
     pub total_days: u16,
     pub day1_deadline: i64,
@@ -179,6 +234,7 @@ pub struct Challenge {
     pub claimed: [u8; BITMAP_LEN],
     pub forfeited: [u8; BITMAP_LEN],
     pub bump: u8,
+    pub vault_bump: u8,
 }
 
 impl Challenge {
@@ -198,6 +254,7 @@ pub struct InitializeConfig<'info> {
     pub config: Account<'info, Config>,
     #[account(mut)]
     pub admin: Signer<'info>,
+    pub mint: InterfaceAccount<'info, Mint>,
     pub system_program: Program<'info, System>,
 }
 
@@ -213,17 +270,41 @@ pub struct UpdateConfig<'info> {
 pub struct CreateChallenge<'info> {
     #[account(
         init,
-        payer = user,
+        payer = verifier,
         space = 8 + Challenge::INIT_SPACE,
         seeds = [b"challenge", user.key().as_ref(), challenge_id.as_ref()],
         bump
     )]
-    pub challenge: Account<'info, Challenge>,
-    #[account(mut)]
+    pub challenge: Box<Account<'info, Challenge>>,
+    #[account(
+        init,
+        payer = verifier,
+        seeds = [b"vault", challenge.key().as_ref()],
+        bump,
+        token::mint = mint,
+        token::authority = challenge,
+        token::token_program = token_program
+    )]
+    pub vault: Box<InterfaceAccount<'info, TokenAccount>>,
     pub user: Signer<'info>,
-    #[account(seeds = [b"config"], bump = config.bump, has_one = verifier @ EscrowError::WrongVerifier)]
-    pub config: Account<'info, Config>,
+    #[account(
+        mut,
+        token::mint = mint,
+        token::authority = user,
+        token::token_program = token_program
+    )]
+    pub user_token: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        seeds = [b"config"],
+        bump = config.bump,
+        has_one = verifier @ EscrowError::WrongVerifier,
+        has_one = mint @ EscrowError::WrongMint
+    )]
+    pub config: Box<Account<'info, Config>>,
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
+    #[account(mut)]
     pub verifier: Signer<'info>,
+    pub token_program: Interface<'info, TokenInterface>,
     pub system_program: Program<'info, System>,
 }
 
@@ -246,11 +327,26 @@ pub struct Claim<'info> {
         mut,
         seeds = [b"challenge", user.key().as_ref(), challenge.challenge_id.as_ref()],
         bump = challenge.bump,
-        has_one = user
+        has_one = user,
+        has_one = mint @ EscrowError::WrongMint
     )]
-    pub challenge: Account<'info, Challenge>,
-    #[account(mut)]
+    pub challenge: Box<Account<'info, Challenge>>,
+    #[account(
+        mut,
+        seeds = [b"vault", challenge.key().as_ref()],
+        bump = challenge.vault_bump
+    )]
+    pub vault: Box<InterfaceAccount<'info, TokenAccount>>,
     pub user: Signer<'info>,
+    #[account(
+        mut,
+        token::mint = mint,
+        token::authority = user,
+        token::token_program = token_program
+    )]
+    pub user_token: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
+    pub token_program: Interface<'info, TokenInterface>,
 }
 
 #[derive(Accounts)]
@@ -258,29 +354,53 @@ pub struct ForfeitDay<'info> {
     #[account(
         mut,
         seeds = [b"challenge", challenge.user.as_ref(), challenge.challenge_id.as_ref()],
-        bump = challenge.bump
+        bump = challenge.bump,
+        has_one = mint @ EscrowError::WrongMint
     )]
-    pub challenge: Account<'info, Challenge>,
+    pub challenge: Box<Account<'info, Challenge>>,
+    #[account(
+        mut,
+        seeds = [b"vault", challenge.key().as_ref()],
+        bump = challenge.vault_bump
+    )]
+    pub vault: Box<InterfaceAccount<'info, TokenAccount>>,
     #[account(seeds = [b"config"], bump = config.bump)]
-    pub config: Account<'info, Config>,
-    #[account(mut, address = config.treasury @ EscrowError::WrongTreasury)]
-    pub treasury: SystemAccount<'info>,
+    pub config: Box<Account<'info, Config>>,
     // Anyone may sweep a lapsed day; the stake can only go to the configured treasury.
+    #[account(
+        mut,
+        token::mint = mint,
+        token::authority = config.treasury,
+        token::token_program = token_program
+    )]
+    pub treasury_token: Box<InterfaceAccount<'info, TokenAccount>>,
+    pub mint: Box<InterfaceAccount<'info, Mint>>,
     pub caller: Signer<'info>,
+    pub token_program: Interface<'info, TokenInterface>,
 }
 
 #[derive(Accounts)]
 pub struct CloseChallenge<'info> {
     #[account(
         mut,
-        close = user,
+        close = rent_payer,
         seeds = [b"challenge", user.key().as_ref(), challenge.challenge_id.as_ref()],
         bump = challenge.bump,
-        has_one = user
+        has_one = user,
+        has_one = rent_payer @ EscrowError::WrongRentPayer
     )]
-    pub challenge: Account<'info, Challenge>,
-    #[account(mut)]
+    pub challenge: Box<Account<'info, Challenge>>,
+    #[account(
+        mut,
+        seeds = [b"vault", challenge.key().as_ref()],
+        bump = challenge.vault_bump
+    )]
+    pub vault: Box<InterfaceAccount<'info, TokenAccount>>,
     pub user: Signer<'info>,
+    /// CHECK: receives the rent deposits; must equal challenge.rent_payer (has_one above).
+    #[account(mut)]
+    pub rent_payer: UncheckedAccount<'info>,
+    pub token_program: Interface<'info, TokenInterface>,
 }
 
 #[error_code]
@@ -309,10 +429,10 @@ pub enum EscrowError {
     ChallengeNotFinished,
     #[msg("Signer is not the configured verifier")]
     WrongVerifier,
-    #[msg("Account is not the configured treasury")]
-    WrongTreasury,
-    #[msg("Escrow balance would drop below its rent deposit")]
-    InsufficientEscrow,
+    #[msg("Token mint is not the configured stake token")]
+    WrongMint,
+    #[msg("Account is not the challenge's rent payer")]
+    WrongRentPayer,
     #[msg("Arithmetic overflow")]
     Overflow,
 }
@@ -328,26 +448,6 @@ fn bit(bitmap: &[u8; BITMAP_LEN], index: usize) -> bool {
 
 fn set_bit(bitmap: &mut [u8; BITMAP_LEN], index: usize) {
     bitmap[index / 8] |= 1 << (index % 8);
-}
-
-// The challenge account is owned by this program, so it can debit lamports directly. The rent
-// deposit must stay behind or the runtime rejects the transaction.
-fn move_lamports<'info>(
-    from: &AccountInfo<'info>,
-    to: &AccountInfo<'info>,
-    amount: u64,
-) -> Result<()> {
-    let from_balance = from
-        .lamports()
-        .checked_sub(amount)
-        .ok_or(EscrowError::InsufficientEscrow)?;
-    let rent_floor = Rent::get()?.minimum_balance(from.data_len());
-    require!(from_balance >= rent_floor, EscrowError::InsufficientEscrow);
-    let to_balance = to.lamports().checked_add(amount).ok_or(EscrowError::Overflow)?;
-
-    **from.try_borrow_mut_lamports()? = from_balance;
-    **to.try_borrow_mut_lamports()? = to_balance;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -381,5 +481,12 @@ mod tests {
     #[test]
     fn bitmaps_cover_the_maximum_challenge_length() {
         assert!(BITMAP_LEN * 8 >= MAX_DAYS as usize);
+    }
+
+    #[test]
+    fn account_sizes_match_the_typescript_codec() {
+        // src/lib/escrow/codec.ts hard-codes these; a mismatch breaks decoding in the app.
+        assert_eq!(8 + Challenge::INIT_SPACE, 8 + 32 + 16 + 32 + 32 + 8 + 2 + 8 + BITMAP_LEN * 3 + 2);
+        assert_eq!(8 + Config::INIT_SPACE, 8 + 32 * 4 + 1);
     }
 }

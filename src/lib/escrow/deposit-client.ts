@@ -1,12 +1,8 @@
-import {
-  confirmEscrowAction,
-  prepareEscrowAction,
-  submitDeposit,
-} from '#/lib/server/challenges'
-import { signAndSendWithPhantom, signWithPhantom } from './phantom'
+import { prepareEscrowAction, submitDeposit, submitEscrowAction } from '#/lib/server/challenges'
+import { signWithPhantom } from './phantom'
 
-// The wallet signs first; the server checks the transaction, adds the verifier signature and
-// submits it, then activates the challenge.
+// The wallet signs first; the server checks the transaction, adds the verifier signature (the
+// verifier pays every fee, so users need no SOL) and submits it.
 export async function depositWithPhantom(prepared: {
   challengeId: string
   transaction: string | null
@@ -17,8 +13,10 @@ export async function depositWithPhantom(prepared: {
 }
 
 export async function runEscrowAction(kind: 'claim' | 'close'): Promise<string> {
-  const { transaction } = await prepareEscrowAction({ data: { kind } })
-  const signature = await signAndSendWithPhantom(transaction)
-  await confirmEscrowAction({ data: { signature } })
+  const { transaction, actionToken } = await prepareEscrowAction({ data: { kind } })
+  const signedTransaction = await signWithPhantom(transaction)
+  const { signature } = await submitEscrowAction({
+    data: { kind, signedTransaction, actionToken },
+  })
   return signature
 }

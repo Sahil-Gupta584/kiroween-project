@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
-import { getDashboard } from '#/lib/server/challenges'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { getDashboard, sweepLapsedDays } from '#/lib/server/challenges'
 import type { DashboardView } from '#/lib/server/challenges'
 import { DashboardView as DashboardViewComponent } from '#/components/challenge/dashboard-view'
 
@@ -12,6 +12,7 @@ function DashboardPage() {
   const navigate = useNavigate()
   const [data, setData] = useState<DashboardView | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const sweptRef = useRef(false)
 
   const load = useCallback(async () => {
     try {
@@ -23,9 +24,23 @@ function DashboardPage() {
       }
       setData(result)
       setError(null)
+
+      // Missed days are forfeited on-chain in the background, once per visit, so the page never
+      // waits on a transaction. The dashboard refreshes when the sweep lands.
+      if ((result.escrow?.lapsedDays ?? 0) > 0 && !sweptRef.current) {
+        sweptRef.current = true
+        sweepLapsedDays()
+          .then(({ forfeited }) => {
+            if (forfeited > 0) void getDashboard().then(setData)
+          })
+          .catch((cause: unknown) => {
+            // Lapsed stakes stay locked in escrow until a later sweep; nothing to show the user.
+            console.error('[dashboard] forfeit sweep failed:', cause)
+          })
+      }
     } catch (cause) {
       console.error('[dashboard] load failed:', cause)
-      setError((cause as Error).message)
+      setError('Your dashboard could not be loaded. Refresh to try again.')
     }
   }, [navigate])
 

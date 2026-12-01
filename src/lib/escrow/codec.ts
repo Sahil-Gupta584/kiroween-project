@@ -1,16 +1,20 @@
 // Byte layouts of the habit_stakes_escrow program (solana/programs/habit-stakes-escrow/src/lib.rs).
 // Anchor prefixes instruction data and account data with an 8-byte discriminator, followed by
 // Borsh-encoded fields in declaration order. Encoding by hand keeps the app independent of the
-// IDL file, which only exists after the first `anchor build`.
+// IDL file, which only exists after `anchor build`. The Rust test
+// `account_sizes_match_the_typescript_codec` and the codec tests here keep the two in sync.
 
 export const BITMAP_LEN = 46
 export const MAX_DAYS = 365
 export const SECONDS_PER_DAY = 86_400
 export const DEADLINE_GRACE_SECONDS = 7_200
-export const LAMPORTS_PER_SOL = 1_000_000_000
 
-export const CHALLENGE_ACCOUNT_SIZE = 8 + 32 + 16 + 8 + 2 + 8 + BITMAP_LEN * 3 + 1
-export const CONFIG_ACCOUNT_SIZE = 8 + 32 * 3 + 1
+// Stakes are USDC: 6 decimals, and the app only deals in whole dollars.
+export const USDC_DECIMALS = 6
+export const UNITS_PER_DOLLAR = 1_000_000
+
+export const CHALLENGE_ACCOUNT_SIZE = 8 + 32 + 16 + 32 + 32 + 8 + 2 + 8 + BITMAP_LEN * 3 + 2
+export const CONFIG_ACCOUNT_SIZE = 8 + 32 * 4 + 1
 
 // Anchor numbers `#[error_code]` variants from 6000 in declaration order.
 export const ESCROW_ERROR_CODES = {
@@ -26,8 +30,8 @@ export const ESCROW_ERROR_CODES = {
   NothingToClaim: 6009,
   ChallengeNotFinished: 6010,
   WrongVerifier: 6011,
-  WrongTreasury: 6012,
-  InsufficientEscrow: 6013,
+  WrongMint: 6012,
+  WrongRentPayer: 6013,
   Overflow: 6014,
 } as const
 
@@ -43,19 +47,23 @@ export type EscrowInstructionName =
 export type EscrowChallengeAccount = {
   user: Uint8Array
   challengeId: Uint8Array
-  dailyStakeLamports: bigint
+  mint: Uint8Array
+  rentPayer: Uint8Array
+  dailyStakeUnits: bigint
   totalDays: number
   day1DeadlineUnix: bigint
   completed: boolean[]
   claimed: boolean[]
   forfeited: boolean[]
   bump: number
+  vaultBump: number
 }
 
 export type EscrowConfigAccount = {
   admin: Uint8Array
   verifier: Uint8Array
   treasury: Uint8Array
+  mint: Uint8Array
   bump: number
 }
 
@@ -119,7 +127,7 @@ export async function encodeInstruction(
 
 export function encodeCreateChallengeArgs(args: {
   challengeId: Uint8Array
-  dailyStakeLamports: bigint
+  dailyStakeUnits: bigint
   totalDays: number
   day1DeadlineUnix: bigint
 }): Uint8Array {
@@ -127,10 +135,10 @@ export function encodeCreateChallengeArgs(args: {
   if (!Number.isInteger(args.totalDays) || args.totalDays < 1 || args.totalDays > MAX_DAYS) {
     throw new Error(`totalDays must be 1–${MAX_DAYS}`)
   }
-  if (args.dailyStakeLamports <= 0n) throw new Error('dailyStakeLamports must be positive')
+  if (args.dailyStakeUnits <= 0n) throw new Error('dailyStakeUnits must be positive')
   return concat(
     args.challengeId,
-    u64(args.dailyStakeLamports),
+    u64(args.dailyStakeUnits),
     u16(args.totalDays),
     i64(args.day1DeadlineUnix),
   )
@@ -147,7 +155,10 @@ export function encodeConfigArgs(verifier: Uint8Array, treasury: Uint8Array): Ui
 }
 
 function readBitmap(bytes: Uint8Array, totalDays: number): boolean[] {
-  return Array.from({ length: totalDays }, (_, index) => (bytes[index >> 3] & (1 << (index & 7))) !== 0)
+  return Array.from(
+    { length: totalDays },
+    (_, index) => (bytes[index >> 3] & (1 << (index & 7))) !== 0,
+  )
 }
 
 function writeBitmap(days: boolean[]): Uint8Array {
@@ -169,34 +180,40 @@ export async function decodeChallengeAccount(data: Uint8Array): Promise<EscrowCh
   }
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   let offset = 8
-  const user = data.slice(offset, offset + 32)
-  offset += 32
-  const challengeId = data.slice(offset, offset + 16)
-  offset += 16
-  const dailyStakeLamports = view.getBigUint64(offset, true)
+  const take = (length: number) => {
+    const slice = data.slice(offset, offset + length)
+    offset += length
+    return slice
+  }
+  const user = take(32)
+  const challengeId = take(16)
+  const mint = take(32)
+  const rentPayer = take(32)
+  const dailyStakeUnits = view.getBigUint64(offset, true)
   offset += 8
   const totalDays = view.getUint16(offset, true)
   offset += 2
   const day1DeadlineUnix = view.getBigInt64(offset, true)
   offset += 8
-  const completed = readBitmap(data.slice(offset, offset + BITMAP_LEN), totalDays)
-  offset += BITMAP_LEN
-  const claimed = readBitmap(data.slice(offset, offset + BITMAP_LEN), totalDays)
-  offset += BITMAP_LEN
-  const forfeited = readBitmap(data.slice(offset, offset + BITMAP_LEN), totalDays)
-  offset += BITMAP_LEN
+  const completed = readBitmap(take(BITMAP_LEN), totalDays)
+  const claimed = readBitmap(take(BITMAP_LEN), totalDays)
+  const forfeited = readBitmap(take(BITMAP_LEN), totalDays)
   const bump = data[offset]
+  const vaultBump = data[offset + 1]
 
   return {
     user,
     challengeId,
-    dailyStakeLamports,
+    mint,
+    rentPayer,
+    dailyStakeUnits,
     totalDays,
     day1DeadlineUnix,
     completed,
     claimed,
     forfeited,
     bump,
+    vaultBump,
   }
 }
 
@@ -205,13 +222,15 @@ export async function encodeChallengeAccount(account: EscrowChallengeAccount): P
     await accountDiscriminator('Challenge'),
     account.user,
     account.challengeId,
-    u64(account.dailyStakeLamports),
+    account.mint,
+    account.rentPayer,
+    u64(account.dailyStakeUnits),
     u16(account.totalDays),
     i64(account.day1DeadlineUnix),
     writeBitmap(account.completed),
     writeBitmap(account.claimed),
     writeBitmap(account.forfeited),
-    new Uint8Array([account.bump]),
+    new Uint8Array([account.bump, account.vaultBump]),
   )
 }
 
@@ -224,7 +243,8 @@ export async function decodeConfigAccount(data: Uint8Array): Promise<EscrowConfi
     admin: data.slice(8, 40),
     verifier: data.slice(40, 72),
     treasury: data.slice(72, 104),
-    bump: data[104],
+    mint: data.slice(104, 136),
+    bump: data[136],
   }
 }
 
@@ -251,12 +271,13 @@ export function isFullyResolved(account: EscrowChallengeAccount): boolean {
   )
 }
 
+// All amounts in token base units (USDC: 1 dollar = 1,000,000 units).
 export type EscrowSummary = {
-  totalLamports: number
-  claimedLamports: number
-  claimableLamports: number
-  forfeitedLamports: number
-  heldLamports: number
+  totalUnits: number
+  claimedUnits: number
+  claimableUnits: number
+  forfeitedUnits: number
+  heldUnits: number
   completedDays: number
   claimedDays: number
   forfeitedDays: number
@@ -264,18 +285,18 @@ export type EscrowSummary = {
 }
 
 export function summarizeEscrow(account: EscrowChallengeAccount): EscrowSummary {
-  const stake = toSafeNumber(account.dailyStakeLamports)
+  const stake = toSafeNumber(account.dailyStakeUnits)
   const completedDays = account.completed.filter(Boolean).length
   const claimedDays = account.claimed.filter(Boolean).length
   const forfeitedDays = account.forfeited.filter(Boolean).length
   const claimableDays = completedDays - claimedDays
-  const totalLamports = stake * account.totalDays
+  const totalUnits = stake * account.totalDays
   return {
-    totalLamports,
-    claimedLamports: claimedDays * stake,
-    claimableLamports: claimableDays * stake,
-    forfeitedLamports: forfeitedDays * stake,
-    heldLamports: totalLamports - (claimedDays + forfeitedDays) * stake,
+    totalUnits,
+    claimedUnits: claimedDays * stake,
+    claimableUnits: claimableDays * stake,
+    forfeitedUnits: forfeitedDays * stake,
+    heldUnits: totalUnits - (claimedDays + forfeitedDays) * stake,
     completedDays,
     claimedDays,
     forfeitedDays,
@@ -284,7 +305,7 @@ export function summarizeEscrow(account: EscrowChallengeAccount): EscrowSummary 
 }
 
 export function toSafeNumber(value: bigint): number {
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Lamport amount is too large')
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Token amount is too large')
   return Number(value)
 }
 
@@ -298,7 +319,9 @@ export function escrowErrorCode(error: unknown): number | null {
   return match ? Number.parseInt(match[1], 16) : null
 }
 
-export function solToLamports(sol: number): number {
-  if (!Number.isFinite(sol) || sol <= 0) throw new Error('Stake must be a positive SOL amount')
-  return Math.round(sol * LAMPORTS_PER_SOL)
+export function dollarsToUnits(dollars: number): number {
+  if (!Number.isInteger(dollars) || dollars <= 0) {
+    throw new Error('Stake must be a whole, positive dollar amount')
+  }
+  return dollars * UNITS_PER_DOLLAR
 }

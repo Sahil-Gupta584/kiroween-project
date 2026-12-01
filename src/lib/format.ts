@@ -1,9 +1,18 @@
-const LAMPORTS_PER_SOL = 1_000_000_000
-const solFormatter = new Intl.NumberFormat('en-US', { maximumFractionDigits: 4 })
+const USDC_UNITS_PER_DOLLAR = 1_000_000
+const usdFormatter = new Intl.NumberFormat('en-US', {
+  style: 'currency',
+  currency: 'USD',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+})
 
-export function formatSol(lamports: number): string {
-  if (!Number.isFinite(lamports)) return '0 SOL'
-  return `${solFormatter.format(lamports / LAMPORTS_PER_SOL)} SOL`
+export function formatUSD(dollars: number): string {
+  return usdFormatter.format(Number.isFinite(dollars) ? dollars : 0)
+}
+
+// USDC base units (6 decimals) as dollars, e.g. 5_000_000 → "$5".
+export function formatUSDC(units: number): string {
+  return formatUSD(Number.isFinite(units) ? units / USDC_UNITS_PER_DOLLAR : 0)
 }
 
 export function shortAddress(address: string): string {

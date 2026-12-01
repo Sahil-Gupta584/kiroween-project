@@ -2,8 +2,8 @@ import { z } from 'zod'
 
 // Onboarding choices survive a reload or a closed tab in localStorage. The server never reads
 // this; createChallenge re-validates everything when the deposit is prepared.
-// v2: the stake is SOL, not whole dollars. A v1 draft's "10" would otherwise read as 10 SOL.
-const SETUP_DRAFT_KEY = 'stakefit:setup-draft:v2'
+// v3: whole USDC dollars. A v2 draft held SOL amounts like 0.1.
+const SETUP_DRAFT_KEY = 'stakefit:setup-draft:v3'
 
 export const exerciseItemSchema = z.object({
   enabled: z.boolean(),
@@ -15,7 +15,7 @@ export const exerciseItemSchema = z.object({
 
 const setupDraftSchema = z.object({
   totalDays: z.number().int().min(1).max(365),
-  dailyStakeSol: z.number().min(0.01).max(1_000),
+  dailyStakeDollars: z.number().int().min(1).max(100),
   exercises: z.array(exerciseItemSchema),
   startDayOffset: z.enum(['0', '1']),
 })

@@ -117,7 +117,8 @@ export const verification = appSchema.table(
 )
 
 // ── Habit-stakes domain tables ──
-// Stakes are SOL held by the on-chain escrow program; amounts are stored in lamports.
+// Stakes are devnet USDC held by the on-chain escrow program; amounts are USDC base units
+// (6 decimals, so $1 = 1,000,000).
 // The chain is the source of truth for money; these rows mirror it for the UI.
 
 export const exerciseTypeEnum = appSchema.enum('ExerciseType', [
@@ -165,9 +166,9 @@ export const challenge = appSchema.table(
         targetReps: number
       }>
     >(),
-    dailyStakeLamports: bigint('dailyStakeLamports', { mode: 'number' }).notNull(),
+    dailyStakeUnits: bigint('dailyStakeUnits', { mode: 'number' }).notNull(),
     totalDays: integer('totalDays').notNull(),
-    totalStakeLamports: bigint('totalStakeLamports', { mode: 'number' }).notNull(),
+    totalStakeUnits: bigint('totalStakeUnits', { mode: 'number' }).notNull(),
     // pending_charge = waiting for the deposit transaction; settled = escrow account closed.
     status: challengeStatusEnum('status').notNull().default('pending_charge'),
     timezone: text('timezone'), // IANA tz, pinned at setup

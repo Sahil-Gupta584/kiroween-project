@@ -6,7 +6,7 @@ resolution = true
 skip-lint = false
 
 [programs.devnet]
-habit_stakes_escrow = "6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt"
+habit_stakes_escrow = "8mRjxKZa4E8aGNiRSaApNJJtGxB8d3g6h8yxfLwv9q5a"
 
 [programs.localnet]
 habit_stakes_escrow = "11111111111111111111111111111111"

@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { createChallenge } from '#/lib/server/challenges'
 import { CUSTOM_GESTURE_LABELS } from '#/lib/challenge'
 import type { CustomGesture, ExerciseType } from '#/lib/challenge'
-import { formatSol, shortAddress } from '#/lib/format'
+import { formatUSD, shortAddress } from '#/lib/format'
 import { depositWithPhantom } from '#/lib/escrow/deposit-client'
 import { PHANTOM_INSTALL_URL, usePhantomWallet } from '#/lib/escrow/phantom'
 import { Button } from '#/components/ui/button'
@@ -27,15 +27,16 @@ const DURATION_PRESETS = [
   { label: '12 Months', days: 365, subtitle: '1 Year', badge: 'Fit Body Guarantee' },
 ]
 
-const STAKE_PRESETS = [0.05, 0.1, 0.25, 0.5] // SOL per day
+const STAKE_PRESETS = [1, 2, 5, 10] // USDC per day
 
 const setupSchema = z
   .object({
     totalDays: z.number().int().min(1).max(365),
-    dailyStakeSol: z
-      .number({ error: 'Enter a daily stake in SOL.' })
-      .min(0.01, 'Stake at least 0.01 SOL per day.')
-      .max(1_000, 'Stake at most 1,000 SOL per day.'),
+    dailyStakeDollars: z
+      .number({ error: 'Enter a daily stake in dollars.' })
+      .int('Use a whole dollar amount.')
+      .min(1, 'Stake at least $1 per day.')
+      .max(100, 'Stake at most $100 per day.'),
     exercises: z.array(exerciseItemSchema),
     startDayOffset: z.enum(['0', '1']).transform((value) => (value === '1' ? 1 : 0)),
   })
@@ -51,13 +52,9 @@ const LATE_HOUR = 20
 
 // One question per screen. Fields are validated per screen so a user can't move past a bad
 // value; the review screen submits the whole schema.
-const STEP_FIELDS = [['totalDays'], ['dailyStakeSol'], ['exercises'], []] as const
+const STEP_FIELDS = [['totalDays'], ['dailyStakeDollars'], ['exercises'], []] as const
 const STEP_COUNT = STEP_FIELDS.length
 const LAST_STEP = STEP_COUNT - 1
-
-function formatSolAmount(sol: number): string {
-  return formatSol(Math.round((Number.isFinite(sol) ? sol : 0) * 1_000_000_000))
-}
 
 export function SetupForm() {
   const navigate = useNavigate()
@@ -86,7 +83,7 @@ export function SetupForm() {
     resolver: zodResolver(setupSchema),
     defaultValues: {
       totalDays: 30,
-      dailyStakeSol: 0.1,
+      dailyStakeDollars: 5,
       startDayOffset: late ? '1' : '0',
       exercises: EXERCISE_CATALOG.map((item) => ({
         enabled: item.type === 'push_up' || item.type === 'leg_raise',
@@ -133,7 +130,7 @@ export function SetupForm() {
       if (!parsed.success) return
       saveSetupDraft({
         totalDays: parsed.data.totalDays,
-        dailyStakeSol: parsed.data.dailyStakeSol,
+        dailyStakeDollars: parsed.data.dailyStakeDollars,
         exercises: parsed.data.exercises,
         startDayOffset: parsed.data.startDayOffset === 1 ? '1' : '0',
       })
@@ -142,7 +139,7 @@ export function SetupForm() {
   }, [draftRestored, watch])
 
   const totalDays = watch('totalDays') || 30
-  const dailyStake = watch('dailyStakeSol') || 0
+  const dailyStake = watch('dailyStakeDollars') || 0
   const exercises = watch('exercises')
   const total = dailyStake * totalDays
 
@@ -219,7 +216,7 @@ export function SetupForm() {
       const prepared = await createChallenge({
         data: {
           exercises: selectedExercises,
-          dailyStakeSol: values.dailyStakeSol,
+          dailyStakeDollars: values.dailyStakeDollars,
           totalDays: values.totalDays,
           startDayOffset: values.startDayOffset === 1 ? 1 : 0,
           timezone,
@@ -385,7 +382,7 @@ export function SetupForm() {
               </div>
             </div>
             <span className="shrink-0 rounded-full bg-[#2b66f2]/10 px-3 py-1 font-mono text-xs font-bold text-[#2b66f2]">
-              {formatSolAmount(dailyStake)} / day
+              {formatUSD(dailyStake)} / day
             </span>
           </div>
 
@@ -397,7 +394,7 @@ export function SetupForm() {
               <button
                 key={val}
                 type="button"
-                onClick={() => setValue('dailyStakeSol', val, { shouldValidate: true })}
+                onClick={() => setValue('dailyStakeDollars', val, { shouldValidate: true })}
                 className={cn(
                   'rounded-xl px-4 py-2 font-mono text-xs sm:text-sm font-bold transition-all cursor-pointer active:scale-95',
                   dailyStake === val
@@ -405,7 +402,7 @@ export function SetupForm() {
                     : 'border border-[#0d1b2a14] bg-white/70 hover:bg-white text-[#0d1b2a] hover:border-[#0d1b2a24]',
                 )}
               >
-                {val} SOL
+                ${val}
               </button>
             ))}
 
@@ -417,21 +414,21 @@ export function SetupForm() {
                 <Input
                   id="dailyStakeInput"
                   type="number"
-                  min={0.01}
-                  max={1000}
-                  step={0.01}
+                  min={1}
+                  max={100}
+                  step={1}
                   placeholder="Amount"
-                  aria-label="Daily stake in SOL"
+                  aria-label="Daily stake in US dollars (USDC)"
                   className="h-8.5 px-2 text-center text-xs font-mono font-bold bg-white border-[#0d1b2a18] rounded-xl focus:border-[#2b66f2]"
-                  {...register('dailyStakeSol', { valueAsNumber: true })}
+                  {...register('dailyStakeDollars', { valueAsNumber: true })}
                 />
               </div>
-              <span className="text-xs font-semibold text-[#5a6678]">SOL / day</span>
+              <span className="text-xs font-semibold text-[#5a6678]">USDC / day</span>
             </div>
           </div>
-          {errors.dailyStakeSol ? (
+          {errors.dailyStakeDollars ? (
             <p role="alert" className="text-xs font-semibold text-rose-600">
-              {errors.dailyStakeSol.message}
+              {errors.dailyStakeDollars.message}
             </p>
           ) : null}
         </section>
@@ -469,7 +466,7 @@ export function SetupForm() {
             <p className="mt-0.5 text-xs leading-relaxed text-[#0d1b2a]">
               Pick a routine you can finish on your worst day, not your best. A short workout you do
               every day beats a hard one you skip, and every skipped day costs you{' '}
-              {formatSolAmount(dailyStake)}.
+              {formatUSD(dailyStake)}.
             </p>
           </div>
 
@@ -645,9 +642,9 @@ export function SetupForm() {
                 {durationLabel}
               </span>
               , record your workout on camera before midnight. Each completed day, you claim{' '}
-              <span className="font-mono text-[#2b66f2]">{formatSolAmount(dailyStake)}</span> back
+              <span className="font-mono text-[#2b66f2]">{formatUSD(dailyStake)}</span> back
               to your wallet. Each day you miss, its{' '}
-              <span className="font-mono text-rose-600">{formatSolAmount(dailyStake)}</span> goes to
+              <span className="font-mono text-rose-600">{formatUSD(dailyStake)}</span> goes to
               the treasury.
             </p>
 
@@ -678,10 +675,10 @@ export function SetupForm() {
                 Deposit today
               </span>
               <p className="mt-0.5 font-mono text-2xl font-extrabold text-[#0d1b2a]">
-                {formatSolAmount(total)}
+                {formatUSD(total)}
               </p>
               <p className="text-[0.7rem] text-emerald-800">
-                {formatSolAmount(dailyStake)} × {totalDays} days, held by a Solana program
+                {formatUSD(dailyStake)} × {totalDays} days, held by a Solana program
               </p>
             </div>
             <div className="rounded-2xl border border-rose-500/20 bg-rose-50 p-4">
@@ -689,7 +686,7 @@ export function SetupForm() {
                 Show up every day
               </span>
               <p className="mt-0.5 font-mono text-2xl font-extrabold text-[#0d1b2a]">
-                {formatSolAmount(total)}
+                {formatUSD(total)}
               </p>
               <p className="text-[0.7rem] text-rose-800">claimed back, nothing lost</p>
             </div>
@@ -767,7 +764,7 @@ export function SetupForm() {
               className="flex-1 py-4 text-base shadow-sm flex items-center justify-center gap-2 font-bold cursor-pointer"
               disabled={isSubmitting || activeExercises.length === 0 || !wallet.available}
             >
-              {isSubmitting ? 'Waiting for Phantom…' : `Deposit ${formatSolAmount(total)}`}{' '}
+              {isSubmitting ? 'Waiting for Phantom…' : `Deposit ${formatUSD(total)}`}{' '}
               <ArrowRight className="size-4" />
             </Button>
           </div>

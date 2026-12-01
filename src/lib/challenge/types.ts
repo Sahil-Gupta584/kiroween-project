@@ -21,14 +21,14 @@ export type ChallengeConfig = {
   customGesture: CustomGesture | null
   targetReps: number
   targetSets: number
-  dailyStakeAmount: number // lamports
+  dailyStakeAmount: number // USDC base units
   totalDays: number
 }
 
 export type ChallengePlan = ChallengeConfig & {
   id: string
   userId: string
-  totalCommitmentAmount: number // lamports
+  totalCommitmentAmount: number // USDC base units
   timezone: string
   createdAt: string
 }

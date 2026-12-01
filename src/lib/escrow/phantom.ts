@@ -14,7 +14,6 @@ type PhantomProvider = {
   connect: (options?: { onlyIfTrusted?: boolean }) => Promise<{ publicKey: PhantomPublicKey }>
   disconnect: () => Promise<void>
   signTransaction: (transaction: Transaction) => Promise<Transaction>
-  signAndSendTransaction: (transaction: Transaction) => Promise<{ signature: string }>
   on: (
     event: 'connect' | 'disconnect' | 'accountChanged',
     handler: (key?: unknown) => void,
@@ -90,13 +89,6 @@ export async function signWithPhantom(base64: string): Promise<string> {
   if (!provider) throw new Error('Phantom is not installed in this browser.')
   const signed = await provider.signTransaction(decodeTransaction(base64))
   return signed.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64')
-}
-
-export async function signAndSendWithPhantom(base64: string): Promise<string> {
-  const provider = getPhantom()
-  if (!provider) throw new Error('Phantom is not installed in this browser.')
-  const { signature } = await provider.signAndSendTransaction(decodeTransaction(base64))
-  return signature
 }
 
 export function explorerUrl(kind: 'address' | 'tx', value: string, cluster: string): string {

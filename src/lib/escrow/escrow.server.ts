@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto'
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js'
 import { env } from '#/lib/env'
 import {
   ESCROW_ERROR_CODES,
+  UNITS_PER_DOLLAR,
   decodeChallengeAccount,
   decodeConfigAccount,
   escrowErrorCode,
@@ -11,6 +12,7 @@ import {
 } from './codec'
 import type { EscrowChallengeAccount, EscrowConfigAccount } from './codec'
 import {
+  associatedTokenAddress,
   claimInstruction,
   closeChallengeInstruction,
   createChallengeInstruction,
@@ -20,12 +22,15 @@ import {
   recordCompletionInstruction,
 } from './program'
 
-// Server-only. Holds the verifier key, which decides which days count as completed.
+// Server-only. Holds the verifier key, which decides which days count as completed and pays every
+// transaction fee, so users only ever need USDC.
 
-const FORFEITS_PER_TRANSACTION = 6
+const FORFEITS_PER_TRANSACTION = 4
+export const USDC_FAUCET_URL = 'https://faucet.circle.com'
 
 let cachedConnection: Connection | null = null
 let cachedVerifier: Keypair | null = null
+let cachedConfig: EscrowConfigAccount | null = null
 
 export function escrowConnection(): Connection {
   cachedConnection ??= new Connection(env.SOLANA_RPC_URL, 'confirmed')
@@ -61,10 +66,17 @@ export function escrowAddressFor(walletAddress: string, challengeId: string): Pu
   )
 }
 
+// The config only changes through update_config, so one read per server process is enough.
 export async function readEscrowConfig(): Promise<EscrowConfigAccount> {
+  if (cachedConfig) return cachedConfig
   const info = await escrowConnection().getAccountInfo(findConfigAddress(escrowProgramId()))
   if (!info) throw new Error('The escrow program config is not initialized on this cluster.')
-  return decodeConfigAccount(new Uint8Array(info.data))
+  cachedConfig = await decodeConfigAccount(new Uint8Array(info.data))
+  return cachedConfig
+}
+
+async function stakeMint(): Promise<PublicKey> {
+  return new PublicKey((await readEscrowConfig()).mint)
 }
 
 export async function readChallengeAccount(
@@ -78,68 +90,46 @@ export async function readChallengeAccount(
   return decodeChallengeAccount(new Uint8Array(info.data))
 }
 
+// The wallet's stake-token balance in base units; 0 when it has never held the token.
+export async function readTokenBalanceUnits(walletAddress: string): Promise<number> {
+  const account = associatedTokenAddress(new PublicKey(walletAddress), await stakeMint())
+  try {
+    const balance = await escrowConnection().getTokenAccountBalance(account)
+    return Number(balance.value.amount)
+  } catch (error) {
+    if (/could not find account|Invalid param/i.test(String(error))) return 0
+    throw error
+  }
+}
+
 function messageHash(transaction: Transaction): string {
   return createHash('sha256').update(transaction.serializeMessage()).digest('hex')
 }
 
-export type PreparedDeposit = {
-  transactionBase64: string
-  messageHash: string
-  escrowAddress: string
-}
-
-// Builds the deposit transaction for the user's wallet to sign. The verifier signs only after the
-// user, because Phantom may modify a transaction it signs and would invalidate earlier signatures.
-export async function prepareDepositTransaction(args: {
-  walletAddress: string
-  challengeId: string
-  dailyStakeLamports: number
-  totalDays: number
-  day1Deadline: Date
-}): Promise<PreparedDeposit> {
-  const programId = escrowProgramId()
-  const user = new PublicKey(args.walletAddress)
-  const challengeId = uuidToBytes(args.challengeId)
-  const instruction = await createChallengeInstruction({
-    programId,
-    user,
-    verifier: verifierKeypair().publicKey,
-    challengeId,
-    dailyStakeLamports: BigInt(args.dailyStakeLamports),
-    totalDays: args.totalDays,
-    day1DeadlineUnix: BigInt(Math.floor(args.day1Deadline.getTime() / 1000)),
-  })
-
+async function newVerifierPaidTransaction(): Promise<Transaction> {
   const { blockhash, lastValidBlockHeight } = await escrowConnection().getLatestBlockhash()
-  const transaction = new Transaction({ feePayer: user, blockhash, lastValidBlockHeight }).add(
-    instruction,
-  )
-
-  return {
-    transactionBase64: transaction
-      .serialize({ requireAllSignatures: false, verifySignatures: false })
-      .toString('base64'),
-    messageHash: messageHash(transaction),
-    escrowAddress: findChallengeAddress(programId, user, challengeId).toBase58(),
-  }
+  return new Transaction({ feePayer: verifierKeypair().publicKey, blockhash, lastValidBlockHeight })
 }
 
-// Adds the verifier signature to a user-signed deposit and submits it. Rejects any transaction
-// whose message differs from the one the server prepared.
-export async function submitDepositTransaction(
-  signedBase64: string,
-  expectedMessageHash: string,
-): Promise<string> {
+function serializeUnsigned(transaction: Transaction): string {
+  return transaction
+    .serialize({ requireAllSignatures: false, verifySignatures: false })
+    .toString('base64')
+}
+
+// Adds the verifier's signature to a transaction the user has signed and submits it. The message
+// must be byte-for-byte the one the server prepared; otherwise anyone could make the verifier pay
+// for, or co-sign, a transaction of their choosing.
+async function cosignAndSend(signedBase64: string, expectedMessageHash: string): Promise<string> {
   const transaction = Transaction.from(Buffer.from(signedBase64, 'base64'))
   if (messageHash(transaction) !== expectedMessageHash) {
-    throw new Error('The signed deposit does not match the prepared transaction.')
+    throw new Error('The signed transaction does not match the one prepared by the server.')
   }
   transaction.partialSign(verifierKeypair())
   if (!transaction.verifySignatures()) {
-    throw new Error('The deposit is missing a valid wallet signature.')
+    throw new Error('The transaction is missing a valid wallet signature.')
   }
-  const connection = escrowConnection()
-  const signature = await connection.sendRawTransaction(transaction.serialize())
+  const signature = await escrowConnection().sendRawTransaction(transaction.serialize())
   await confirmSignature(signature)
   return signature
 }
@@ -154,6 +144,62 @@ export async function confirmSignature(signature: string): Promise<void> {
   if (result.value.err) {
     throw new Error(`Transaction ${signature} failed: ${JSON.stringify(result.value.err)}`)
   }
+}
+
+export type PreparedDeposit = {
+  transactionBase64: string
+  messageHash: string
+  escrowAddress: string
+}
+
+// Builds the deposit for the user's wallet to sign. The wallet signs first because Phantom may
+// modify a transaction it signs, which would invalidate an earlier verifier signature.
+export async function prepareDepositTransaction(args: {
+  walletAddress: string
+  challengeId: string
+  dailyStakeUnits: number
+  totalDays: number
+  day1Deadline: Date
+}): Promise<PreparedDeposit> {
+  const programId = escrowProgramId()
+  const user = new PublicKey(args.walletAddress)
+  const mint = await stakeMint()
+  const challengeId = uuidToBytes(args.challengeId)
+
+  const needed = args.dailyStakeUnits * args.totalDays
+  const balance = await readTokenBalanceUnits(args.walletAddress)
+  if (balance < needed) {
+    throw new Error(
+      `This wallet has $${(balance / UNITS_PER_DOLLAR).toFixed(2)} devnet USDC and the deposit is ` +
+        `$${needed / UNITS_PER_DOLLAR}. Get free devnet USDC at ${USDC_FAUCET_URL} (choose Solana Devnet).`,
+    )
+  }
+
+  const transaction = (await newVerifierPaidTransaction()).add(
+    await createChallengeInstruction({
+      programId,
+      user,
+      verifier: verifierKeypair().publicKey,
+      mint,
+      challengeId,
+      dailyStakeUnits: BigInt(args.dailyStakeUnits),
+      totalDays: args.totalDays,
+      day1DeadlineUnix: BigInt(Math.floor(args.day1Deadline.getTime() / 1000)),
+    }),
+  )
+
+  return {
+    transactionBase64: serializeUnsigned(transaction),
+    messageHash: messageHash(transaction),
+    escrowAddress: findChallengeAddress(programId, user, challengeId).toBase58(),
+  }
+}
+
+export async function submitDepositTransaction(
+  signedBase64: string,
+  expectedMessageHash: string,
+): Promise<string> {
+  return cosignAndSend(signedBase64, expectedMessageHash)
 }
 
 async function sendAsVerifier(transaction: Transaction): Promise<string> {
@@ -197,13 +243,14 @@ export async function recordCompletionOnChain(
   }
 }
 
-// Sweeps lapsed days to the treasury. The verifier pays the fees; the program sends the stake to
-// the configured treasury regardless of who submits.
+// Sweeps lapsed days to the treasury's USDC account. The program sends the stake to the
+// configured treasury regardless of who submits.
 export async function forfeitDaysOnChain(escrowAddress: string, days: number[]): Promise<string[]> {
   if (days.length === 0) return []
   const programId = escrowProgramId()
   const config = await readEscrowConfig()
   const treasury = new PublicKey(config.treasury)
+  const mint = new PublicKey(config.mint)
   const caller = verifierKeypair().publicKey
   const signatures: string[] = []
 
@@ -215,6 +262,7 @@ export async function forfeitDaysOnChain(escrowAddress: string, days: number[]):
           programId,
           challenge: new PublicKey(escrowAddress),
           treasury,
+          mint,
           caller,
           day,
         }),
@@ -225,22 +273,58 @@ export async function forfeitDaysOnChain(escrowAddress: string, days: number[]):
   return signatures
 }
 
-// Unsigned transactions the user's wallet signs and sends (claim payouts, close the account).
+// A signed receipt for a prepared claim/close. The server keeps no state between preparing and
+// submitting, so it signs the message hash it built and checks the receipt on submit.
+function actionToken(hash: string): string {
+  const mac = createHmac('sha256', env.BETTER_AUTH_SECRET).update(`escrow-action:${hash}`).digest('hex')
+  return `${hash}.${mac}`
+}
+
+function hashFromActionToken(token: string): string {
+  const [hash, mac] = token.split('.')
+  if (!hash || !mac || !env.BETTER_AUTH_SECRET) throw new Error('Invalid escrow action token.')
+  const expected = actionToken(hash).split('.')[1]
+  const valid =
+    expected.length === mac.length && timingSafeEqual(Buffer.from(expected), Buffer.from(mac))
+  if (!valid) throw new Error('Invalid escrow action token.')
+  return hash
+}
+
+// Claim or close, for the user's wallet to sign; the verifier pays the fee on submit.
 export async function prepareUserTransaction(
   kind: 'claim' | 'close',
   walletAddress: string,
   escrowAddress: string,
-): Promise<string> {
+): Promise<{ transactionBase64: string; actionToken: string }> {
+  if (!env.BETTER_AUTH_SECRET) throw new Error('BETTER_AUTH_SECRET is not set.')
   const programId = escrowProgramId()
   const user = new PublicKey(walletAddress)
   const challenge = new PublicKey(escrowAddress)
-  const instruction =
-    kind === 'claim'
-      ? await claimInstruction({ programId, challenge, user })
-      : await closeChallengeInstruction({ programId, challenge, user })
-  const { blockhash, lastValidBlockHeight } = await escrowConnection().getLatestBlockhash()
-  return new Transaction({ feePayer: user, blockhash, lastValidBlockHeight })
-    .add(instruction)
-    .serialize({ requireAllSignatures: false, verifySignatures: false })
-    .toString('base64')
+
+  let instruction
+  if (kind === 'claim') {
+    instruction = await claimInstruction({ programId, challenge, user, mint: await stakeMint() })
+  } else {
+    const account = await readChallengeAccount(escrowAddress)
+    if (!account) throw new Error('The escrow account is already closed.')
+    instruction = await closeChallengeInstruction({
+      programId,
+      challenge,
+      user,
+      rentPayer: new PublicKey(account.rentPayer),
+    })
+  }
+
+  const transaction = (await newVerifierPaidTransaction()).add(instruction)
+  return {
+    transactionBase64: serializeUnsigned(transaction),
+    actionToken: actionToken(messageHash(transaction)),
+  }
+}
+
+export async function submitUserTransaction(
+  signedBase64: string,
+  token: string,
+): Promise<string> {
+  return cosignAndSend(signedBase64, hashFromActionToken(token))
 }

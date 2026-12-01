@@ -3,7 +3,7 @@ import { useState } from 'react'
 import type { DashboardView } from '#/lib/server/challenges'
 import { EXERCISE_LABELS, CUSTOM_GESTURE_LABELS } from '#/lib/challenge'
 import type { CustomGesture, ExerciseType, RoutineExercise } from '#/lib/challenge'
-import { formatSol } from '#/lib/format'
+import { formatUSDC } from '#/lib/format'
 import { updateRoutine } from '#/lib/server/challenges'
 import { MoneySummary } from './money-summary'
 import { EscrowPanel, PendingDepositCard } from './escrow-panel'
@@ -169,13 +169,13 @@ export function DashboardView({
                 </span>
               ))}
               <span className="text-xs font-medium text-[#5a6678] ml-1">
-                · {challenge.totalDays} days · {formatSol(challenge.dailyStakeLamports)}/day
+                · {challenge.totalDays} days · {formatUSDC(challenge.dailyStakeUnits)}/day
               </span>
             </div>
           ) : (
             <p className="mt-1 text-sm font-medium text-[#5a6678]">
               {challenge.targetSets} sets × {challenge.targetReps} reps · {challenge.totalDays} days
-              · {formatSol(challenge.dailyStakeLamports)}/day
+              · {formatUSDC(challenge.dailyStakeUnits)}/day
             </p>
           )}
         </div>
@@ -220,7 +220,7 @@ export function DashboardView({
             <p className="text-sm font-bold">Challenge closed.</p>
             <p className="mt-1 text-xs text-emerald-800">
               {totals.wonBackBalance > 0
-                ? `You won back ${formatSol(totals.wonBackBalance)} to your wallet.`
+                ? `You won back ${formatUSDC(totals.wonBackBalance)} to your wallet.`
                 : 'No days were completed, so nothing was won back.'}
             </p>
           </Card>
@@ -234,7 +234,7 @@ export function DashboardView({
       ) : null}
 
       {/* User Requested: Interactive Calendar Component with Month Turners & Status on each day */}
-      <ChallengeCalendar days={days} dailyStakeLamports={challenge.dailyStakeLamports} />
+      <ChallengeCalendar days={days} dailyStakeUnits={challenge.dailyStakeUnits} />
 
       {/* User Requested: Below calendar show the set of exercises chosen with Edit option */}
       <Card className="p-6 sm:p-7 space-y-4">

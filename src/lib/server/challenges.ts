@@ -18,7 +18,7 @@ const walletAddressSchema = z
 
 const createChallengeSchema = z.object({
   exercises: z.array(routineExerciseSchema).min(1),
-  dailyStakeSol: z.number().min(0.01).max(1_000),
+  dailyStakeDollars: z.number().int().min(1).max(100),
   totalDays: z.number().int().min(1).max(365),
   startDayOffset: z.union([z.literal(0), z.literal(1)]),
   timezone: z.string().min(1).max(64).refine(isValidTimeZone, 'Choose a valid IANA timezone.'),
@@ -31,12 +31,14 @@ export type EscrowView = {
   cluster: string
   escrowAddress: string
   depositSignature: string | null
-  totalLamports: number
-  claimedLamports: number
-  claimableLamports: number
-  forfeitedLamports: number
-  heldLamports: number
+  totalUnits: number
+  claimedUnits: number
+  claimableUnits: number
+  forfeitedUnits: number
+  heldUnits: number
   claimableDays: number
+  // Days past their on-chain deadline that are not settled yet; swept by sweepLapsedDays.
+  lapsedDays: number
   closable: boolean
 }
 
@@ -47,9 +49,9 @@ export type DashboardView = {
     customGesture: 'pinch' | 'fist' | 'open_hand' | null
     targetReps: number
     targetSets: number
-    dailyStakeLamports: number
+    dailyStakeUnits: number
     totalDays: number
-    totalStakeLamports: number
+    totalStakeUnits: number
     status: string
     timezone: string | null
     activatedAt: string | null
@@ -66,7 +68,7 @@ export type DashboardView = {
     windowEndUtc: string
     completedAt: string | null
   }>
-  // Lamports, derived from day statuses. On-chain amounts live in `escrow`.
+  // USDC base units, derived from day statuses. On-chain amounts live in `escrow`.
   totals: {
     totalCommitment: number
     dailyStake: number
@@ -105,11 +107,21 @@ export const prepareEscrowAction = createServerFn({ method: 'POST' })
   )
   .handler(async ({ data }) => server.prepareEscrowActionImpl(data.kind))
 
-export const confirmEscrowAction = createServerFn({ method: 'POST' })
-  .validator((data: { signature: string }) =>
-    z.object({ signature: z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/) }).parse(data),
+export const submitEscrowAction = createServerFn({ method: 'POST' })
+  .validator((data: { kind: 'claim' | 'close'; signedTransaction: string; actionToken: string }) =>
+    z
+      .object({
+        kind: z.enum(['claim', 'close']),
+        signedTransaction: z.string().min(1).max(4_000),
+        actionToken: z.string().min(1).max(256),
+      })
+      .parse(data),
   )
-  .handler(async ({ data }) => server.confirmEscrowActionImpl(data.signature))
+  .handler(async ({ data }) => server.submitEscrowActionImpl(data))
+
+export const sweepLapsedDays = createServerFn({ method: 'POST' }).handler(async () =>
+  server.sweepLapsedDaysImpl(),
+)
 
 export const getDashboard = createServerFn({ method: 'GET' }).handler(async () =>
   server.getDashboardImpl(),

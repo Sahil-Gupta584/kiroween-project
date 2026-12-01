@@ -4,20 +4,21 @@ import type { DashboardView } from '#/lib/server/challenges'
 import { prepareDeposit } from '#/lib/server/challenges'
 import { depositWithPhantom, runEscrowAction } from '#/lib/escrow/deposit-client'
 import { PHANTOM_INSTALL_URL, explorerUrl, usePhantomWallet } from '#/lib/escrow/phantom'
-import { formatSol, shortAddress } from '#/lib/format'
+import { formatUSDC, shortAddress } from '#/lib/format'
 import { Button } from '#/components/ui/button'
 import { Card } from '#/components/ui/card'
 
-const FAUCET_URL = 'https://faucet.solana.com'
+const FAUCET_URL = 'https://faucet.circle.com'
 
 export function DevnetNotice() {
   return (
     <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
-      Solana devnet: stakes use free test SOL with no real value. Get some from the{' '}
+      Solana devnet: stakes are free test USDC with no real value. Get some from the{' '}
       <a href={FAUCET_URL} target="_blank" rel="noreferrer" className="font-bold underline">
-        devnet faucet
+        Circle faucet
       </a>{' '}
-      and switch Phantom to devnet (Settings → Developer settings → Testnet mode).
+      (choose Solana Devnet). No SOL needed; we pay network fees. Switch Phantom to devnet
+      (Settings → Developer settings → Testnet mode).
     </p>
   )
 }
@@ -125,7 +126,7 @@ export function EscrowPanel({
         server records completed days on-chain after verifying your workout.
       </p>
 
-      {escrow.claimableLamports > 0 ? (
+      {escrow.claimableUnits > 0 ? (
         <Button
           variant="primary"
           className="w-full"
@@ -139,7 +140,7 @@ export function EscrowPanel({
         >
           {action.busy
             ? 'Waiting for Phantom…'
-            : `Claim ${formatSol(escrow.claimableLamports)} (${escrow.claimableDays} day${escrow.claimableDays === 1 ? '' : 's'})`}
+            : `Claim ${formatUSDC(escrow.claimableUnits)} (${escrow.claimableDays} day${escrow.claimableDays === 1 ? '' : 's'})`}
         </Button>
       ) : null}
 

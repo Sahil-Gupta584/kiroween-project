@@ -1,7 +1,7 @@
 const FAQS = [
   {
     q: 'How does StakeFit work?',
-    a: 'Pick your daily exercise (e.g. Deep Squats 3×15), set a daily stake in SOL (e.g. 0.1 SOL/day), and deposit the whole pot into a Solana escrow program from your Phantom wallet. Complete your reps on camera before your local midnight cutoff and that day is recorded on-chain; you can claim its stake back to your wallet right away. Miss a day and that day’s stake goes to the treasury.',
+    a: 'Pick your daily exercise (e.g. Deep Squats 3×15), set a daily stake in USDC (e.g. $5/day), and deposit the whole pot into a Solana escrow program from your Phantom wallet. Complete your reps on camera before your local midnight cutoff and that day is recorded on-chain; you can claim its stake back to your wallet right away. Miss a day and that day’s stake goes to the treasury.',
   },
   {
     q: 'Do I have to put money on the line?',
@@ -17,7 +17,7 @@ const FAQS = [
   },
   {
     q: 'Who holds my money?',
-    a: 'A Solana program, not us. The escrow can only pay a day’s stake to your wallet (once the day is recorded as completed) or to the treasury (once the day’s deadline has passed). Our server’s only power is recording which days you completed, after it verifies your workout. This build runs on devnet with free test SOL.',
+    a: 'A Solana program, not us. The escrow can only pay a day’s stake to your wallet (once the day is recorded as completed) or to the treasury (once the day’s deadline has passed). Our server’s only power is recording which days you completed, after it verifies your workout. This build runs on devnet with free test USDC, and we pay the network fees, so you never need SOL.',
   },
   {
     q: 'Do I need any special hardware or wearables?',

@@ -12,7 +12,7 @@ import {
   instructionDiscriminator,
   isFullyResolved,
   lapsedUnresolvedDays,
-  solToLamports,
+  dollarsToUnits,
   summarizeEscrow,
   uuidToBytes,
 } from './codec'
@@ -23,13 +23,16 @@ function account(overrides: Partial<EscrowChallengeAccount> = {}): EscrowChallen
   return {
     user: new Uint8Array(32).fill(7),
     challengeId: uuidToBytes('0f8fad5b-d9cb-469f-a165-70867728950e'),
-    dailyStakeLamports: 100_000_000n,
+    mint: new Uint8Array(32).fill(3),
+    rentPayer: new Uint8Array(32).fill(9),
+    dailyStakeUnits: 5_000_000n,
     totalDays,
     day1DeadlineUnix: 1_000_000n,
     completed: Array(totalDays).fill(false),
     claimed: Array(totalDays).fill(false),
     forfeited: Array(totalDays).fill(false),
     bump: 254,
+    vaultBump: 253,
     ...overrides,
   }
 }
@@ -43,7 +46,7 @@ describe('escrow codec', () => {
   it('encodes create_challenge args little-endian in declaration order', () => {
     const bytes = encodeCreateChallengeArgs({
       challengeId: new Uint8Array(16).fill(1),
-      dailyStakeLamports: 0x0102n,
+      dailyStakeUnits: 0x0102n,
       totalDays: 30,
       day1DeadlineUnix: 5n,
     })
@@ -57,7 +60,7 @@ describe('escrow codec', () => {
     expect(() =>
       encodeCreateChallengeArgs({
         challengeId: new Uint8Array(16),
-        dailyStakeLamports: 1n,
+        dailyStakeUnits: 1n,
         totalDays: 366,
         day1DeadlineUnix: 0n,
       }),
@@ -80,7 +83,7 @@ describe('escrow codec', () => {
 })
 
 describe('escrow ledger rules', () => {
-  it('summarises claimed, claimable, forfeited and held lamports', () => {
+  it('summarises claimed, claimable, forfeited and held units', () => {
     const summary = summarizeEscrow(
       account({
         totalDays: 4,
@@ -90,11 +93,11 @@ describe('escrow ledger rules', () => {
       }),
     )
     expect(summary).toMatchObject({
-      totalLamports: 400_000_000,
-      claimedLamports: 100_000_000,
-      claimableLamports: 100_000_000,
-      forfeitedLamports: 100_000_000,
-      heldLamports: 200_000_000,
+      totalUnits: 20_000_000,
+      claimedUnits: 5_000_000,
+      claimableUnits: 5_000_000,
+      forfeitedUnits: 5_000_000,
+      heldUnits: 10_000_000,
     })
   })
 
@@ -115,8 +118,9 @@ describe('escrow ledger rules', () => {
     expect(escrowErrorCode(new Error('blockhash not found'))).toBeNull()
   })
 
-  it('converts SOL to whole lamports', () => {
-    expect(solToLamports(0.25)).toBe(250_000_000)
-    expect(() => solToLamports(0)).toThrow()
+  it('converts whole dollars to USDC base units', () => {
+    expect(dollarsToUnits(5)).toBe(5_000_000)
+    expect(() => dollarsToUnits(0)).toThrow()
+    expect(() => dollarsToUnits(0.5)).toThrow()
   })
 })

@@ -12,7 +12,7 @@ const HOW_IT_WORKS = [
     warning: false,
   },
   {
-    title: 'Stake SOL in an on-chain escrow.',
+    title: 'Stake USDC in an on-chain escrow.',
     detail: 'Any amount you choose, per day.',
     warning: false,
   },

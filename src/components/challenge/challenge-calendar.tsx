@@ -4,7 +4,7 @@ import type { DashboardView } from '#/lib/server/challenges'
 import { Card } from '#/components/ui/card'
 import { Button } from '#/components/ui/button'
 import { Badge } from '#/components/ui/badge'
-import { formatSol } from '#/lib/format'
+import { formatUSDC } from '#/lib/format'
 import {
   ChevronLeft,
   ChevronRight,
@@ -18,12 +18,12 @@ import { cn } from '#/lib/utils'
 
 interface ChallengeCalendarProps {
   days: DashboardView['days']
-  dailyStakeLamports: number
+  dailyStakeUnits: number
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
-export function ChallengeCalendar({ days, dailyStakeLamports }: ChallengeCalendarProps) {
+export function ChallengeCalendar({ days, dailyStakeUnits }: ChallengeCalendarProps) {
   // Map days by their localDate string (YYYY-MM-DD)
   const dayMap = useMemo(() => {
     const map = new Map<string, DashboardView['days'][number]>()
@@ -241,11 +241,11 @@ export function ChallengeCalendar({ days, dailyStakeLamports }: ChallengeCalenda
 
             <p className="text-xs text-[#5a6678]">
               {selectedDayItem.status === 'completed' &&
-                `✓ Verified on camera. ${formatSol(dailyStakeLamports)} recorded on-chain and claimable.`}
+                `✓ Verified on camera. ${formatUSDC(dailyStakeUnits)} recorded on-chain and claimable.`}
               {selectedDayItem.status === 'pending' &&
-                `● Open today. Record before midnight or lose ${formatSol(dailyStakeLamports)}.`}
+                `● Open today. Record before midnight or lose ${formatUSDC(dailyStakeUnits)}.`}
               {selectedDayItem.status === 'forfeited' &&
-                `✕ Workout missed. ${formatSol(dailyStakeLamports)} went to the treasury.`}
+                `✕ Workout missed. ${formatUSDC(dailyStakeUnits)} went to the treasury.`}
               {selectedDayItem.status === 'locked' &&
                 `○ Upcoming day. Opens automatically at 12:00 AM local time.`}
             </p>

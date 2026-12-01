@@ -14,16 +14,23 @@ TREASURY="${1:-$(solana address -k "$DEPLOYER")}"
 
 balance() { solana balance -k "$1" --url "$RPC" 2>/dev/null | awk '{print $1}'; }
 
+# The SOL-stake program was replaced by the USDC one; closing it returns its rent (~2 SOL).
+OLD_PROGRAM_ID="${OLD_PROGRAM_ID:-6yHA9JEt5Udwf8VH8hvSLUEkAf23pKP313m4uvtR8Btt}"
+if [ "$OLD_PROGRAM_ID" != "$PROGRAM_ID" ] && solana program show "$OLD_PROGRAM_ID" --url "$RPC" >/dev/null 2>&1; then
+  echo "--- closing old program $OLD_PROGRAM_ID"
+  solana program close "$OLD_PROGRAM_ID" --bypass-warning -k "$DEPLOYER" --url "$RPC" 2>&1 | tail -2
+fi
+
 for attempt in 1 2 3; do
   current=$(balance "$DEPLOYER")
-  awk "BEGIN{exit !(${current:-0} >= 3)}" && break
+  awk "BEGIN{exit !(${current:-0} >= 2.6)}" && break
   echo "deployer has ${current:-0} SOL; airdrop attempt $attempt"
   solana airdrop 2 -k "$DEPLOYER" --url "$RPC" 2>&1 | tail -1
   sleep 10
 done
 current=$(balance "$DEPLOYER")
 echo "deployer balance: $current SOL"
-if ! awk "BEGIN{exit !(${current:-0} >= 3)}"; then
+if ! awk "BEGIN{exit !(${current:-0} >= 2.6)}"; then
   echo "NEED_SOL: fund $(solana address -k "$DEPLOYER") with ~4 devnet SOL at https://faucet.solana.com"
   exit 2
 fi

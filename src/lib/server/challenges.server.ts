@@ -22,18 +22,18 @@ import type { DayWindow, RoutineExercise } from '#/lib/challenge'
 import {
   isFullyResolved,
   lapsedUnresolvedDays,
-  solToLamports,
+  dollarsToUnits,
   summarizeEscrow,
 } from '#/lib/escrow/codec'
 import type { EscrowChallengeAccount } from '#/lib/escrow/codec'
 import {
-  confirmSignature,
   forfeitDaysOnChain,
   prepareDepositTransaction,
   prepareUserTransaction,
   readChallengeAccount,
   recordCompletionOnChain,
   submitDepositTransaction,
+  submitUserTransaction,
 } from '#/lib/escrow/escrow.server'
 import type { CreateChallengeInput, DashboardView, EscrowView } from './challenges'
 
@@ -105,7 +105,7 @@ async function prepareDepositFor(row: ChallengeRow, walletAddress: string) {
   const prepared = await prepareDepositTransaction({
     walletAddress,
     challengeId: row.id,
-    dailyStakeLamports: row.dailyStakeLamports,
+    dailyStakeUnits: row.dailyStakeUnits,
     totalDays: row.totalDays,
     day1Deadline: windows[0].windowEndUtc,
   })
@@ -141,7 +141,7 @@ async function activateFromChain(row: ChallengeRow, depositSignature: string | n
   const expectedDeadline = BigInt(Math.floor(windows[0].windowEndUtc.getTime() / 1000))
   const matches =
     new PublicKey(account.user).toBase58() === row.walletAddress &&
-    account.dailyStakeLamports === BigInt(row.dailyStakeLamports) &&
+    account.dailyStakeUnits === BigInt(row.dailyStakeUnits) &&
     account.totalDays === row.totalDays &&
     account.day1DeadlineUnix === expectedDeadline
   if (!matches) {
@@ -178,17 +178,17 @@ export async function createChallengeImpl(data: CreateChallengeInput) {
   const primary = exercises[0]
   const totalSets = exercises.reduce((sum, e) => sum + e.targetSets, 0)
   const totalReps = exercises.reduce((sum, e) => sum + e.targetSets * e.targetReps, 0)
-  const dailyStakeLamports = solToLamports(data.dailyStakeSol)
+  const dailyStakeUnits = dollarsToUnits(data.dailyStakeDollars)
   const values = {
     exerciseType: primary.exerciseType,
     customGesture: primary.customGesture ?? null,
     targetReps: Math.ceil(totalReps / Math.max(1, totalSets)),
     targetSets: totalSets,
     routine: exercises,
-    dailyStakeLamports,
+    dailyStakeUnits,
     totalDays: data.totalDays,
-    totalStakeLamports: totalCommitmentAmount({
-      dailyStakeAmount: dailyStakeLamports,
+    totalStakeUnits: totalCommitmentAmount({
+      dailyStakeAmount: dailyStakeUnits,
       totalDays: data.totalDays,
     }),
     startDayOffset: data.startDayOffset,
@@ -295,16 +295,48 @@ export async function prepareEscrowActionImpl(kind: 'claim' | 'close') {
   if (kind === 'close' && !isFullyResolved(account)) {
     throw new Error('Every day must be claimed or forfeited before the escrow can be closed.')
   }
-  return {
-    transaction: await prepareUserTransaction(kind, walletAddress, escrowAddress),
-    walletAddress,
-  }
+  const prepared = await prepareUserTransaction(kind, walletAddress, escrowAddress)
+  return { transaction: prepared.transactionBase64, actionToken: prepared.actionToken, walletAddress }
 }
 
-export async function confirmEscrowActionImpl(signature: string) {
-  await ensureSession()
-  await confirmSignature(signature)
-  return { ok: true as const }
+// The verifier pays the fee, so the server co-signs and submits the wallet-signed transaction.
+export async function submitEscrowActionImpl(data: {
+  kind: 'claim' | 'close'
+  signedTransaction: string
+  actionToken: string
+}) {
+  const session = await ensureSession()
+  let signature: string
+  try {
+    signature = await submitUserTransaction(data.signedTransaction, data.actionToken)
+  } catch (error) {
+    console.error(`[escrow] ${data.kind} submission failed:`, error)
+    throw new Error(`The ${data.kind} did not go through: ${(error as Error).message}`)
+  }
+  if (data.kind === 'close') {
+    // Only mark the challenge finished once its account is really gone on-chain.
+    const { row, escrowAddress } = await liveChallengeWithEscrow(session.user.id)
+    if (!(await readChallengeAccount(escrowAddress))) {
+      await db
+        .update(challenge)
+        .set({ status: 'settled', settledAt: new Date() })
+        .where(and(eq(challenge.id, row.id), eq(challenge.status, 'active')))
+    }
+  }
+  return { ok: true as const, signature }
+}
+
+// Sends lapsed, uncompleted days to the treasury. There is no cron: the dashboard calls this in
+// the background when it sees lapsed days, so the page itself never waits on a transaction.
+export async function sweepLapsedDaysImpl() {
+  const session = await ensureSession()
+  const { escrowAddress } = await liveChallengeWithEscrow(session.user.id)
+  const account = await readChallengeAccount(escrowAddress)
+  if (!account) return { forfeited: 0 }
+  const lapsed = lapsedUnresolvedDays(account, BigInt(Math.floor(Date.now() / 1000)))
+  if (lapsed.length === 0) return { forfeited: 0 }
+  await forfeitDaysOnChain(escrowAddress, lapsed)
+  return { forfeited: lapsed.length }
 }
 
 function escrowViewOf(row: ChallengeRow, account: EscrowChallengeAccount | null): EscrowView | null {
@@ -314,41 +346,31 @@ function escrowViewOf(row: ChallengeRow, account: EscrowChallengeAccount | null)
     cluster: env.SOLANA_CLUSTER,
     escrowAddress: row.escrowAddress,
     depositSignature: row.depositSignature,
-    totalLamports: summary.totalLamports,
-    claimedLamports: summary.claimedLamports,
-    claimableLamports: summary.claimableLamports,
-    forfeitedLamports: summary.forfeitedLamports,
-    heldLamports: summary.heldLamports,
+    totalUnits: summary.totalUnits,
+    claimedUnits: summary.claimedUnits,
+    claimableUnits: summary.claimableUnits,
+    forfeitedUnits: summary.forfeitedUnits,
+    heldUnits: summary.heldUnits,
     claimableDays: summary.claimableDays,
+    lapsedDays: lapsedUnresolvedDays(account, BigInt(Math.floor(Date.now() / 1000))).length,
     closable: isFullyResolved(account),
   }
 }
 
 export async function getDashboardImpl(): Promise<DashboardView> {
   const session = await ensureSession()
-  const userId = session.user.id
 
-  const loadLatest = () =>
-    db.query.challenge.findFirst({
-      where: eq(challenge.userId, userId),
-      orderBy: desc(challenge.createdAt),
-      with: { days: { orderBy: asc(day.dayNumber) } },
-    })
-
-  let loaded = await loadLatest()
-  if (!loaded) {
+  // Read-only, like the main app: one query, statuses derived in memory, one RPC read. Anything
+  // that writes or sends a transaction happens in its own server function (prepareDeposit
+  // recovers a landed deposit, sweepLapsedDays forfeits, confirmEscrowAction closes).
+  const challengeRow = await db.query.challenge.findFirst({
+    where: eq(challenge.userId, session.user.id),
+    orderBy: desc(challenge.createdAt),
+    with: { days: { orderBy: asc(day.dayNumber) } },
+  })
+  if (!challengeRow) {
     return { challenge: null, escrow: null, days: [], totals: zeroTotals() }
   }
-
-  // The tab may have closed after the deposit was sent; activate from chain if it landed.
-  if (loaded.status === 'pending_charge' && loaded.escrowAddress) {
-    try {
-      if (await activateFromChain(loaded, null)) loaded = (await loadLatest()) ?? loaded
-    } catch (error) {
-      console.error('[dashboard] deposit recovery failed:', error)
-    }
-  }
-  const challengeRow = loaded
 
   const challengeView: NonNullable<DashboardView['challenge']> = {
     id: challengeRow.id,
@@ -356,9 +378,9 @@ export async function getDashboardImpl(): Promise<DashboardView> {
     customGesture: challengeRow.customGesture ?? null,
     targetReps: challengeRow.targetReps,
     targetSets: challengeRow.targetSets,
-    dailyStakeLamports: challengeRow.dailyStakeLamports,
+    dailyStakeUnits: challengeRow.dailyStakeUnits,
     totalDays: challengeRow.totalDays,
-    totalStakeLamports: challengeRow.totalStakeLamports,
+    totalStakeUnits: challengeRow.totalStakeUnits,
     status: challengeRow.status,
     timezone: challengeRow.timezone,
     activatedAt: challengeRow.activatedAt ? challengeRow.activatedAt.toISOString() : null,
@@ -367,9 +389,9 @@ export async function getDashboardImpl(): Promise<DashboardView> {
     routine: routineOf(challengeRow),
   }
   const plan = {
-    dailyStakeAmount: challengeRow.dailyStakeLamports,
+    dailyStakeAmount: challengeRow.dailyStakeUnits,
     totalDays: challengeRow.totalDays,
-    totalCommitmentAmount: challengeRow.totalStakeLamports,
+    totalCommitmentAmount: challengeRow.totalStakeUnits,
   }
 
   if (challengeRow.status === 'pending_charge') {
@@ -381,57 +403,20 @@ export async function getDashboardImpl(): Promise<DashboardView> {
     }
   }
 
+  // Stored terminal states win; locked/pending/forfeited are derived from the windows, so nothing
+  // needs persisting here. completeDay writes the only state that can't be derived.
   const now = new Date()
-  const challengeId = challengeRow.id
-  const derived = challengeRow.days.map((d) => {
-    const window = toDayWindow(d)
-    return { row: d, status: currentDayStatus(d.status, window, now) }
-  })
-
-  // Persist lapsed and newly opened days so the stored ledger matches what is displayed.
-  const forfeitNumbers = derived
-    .filter((d) => (d.row.status === 'locked' || d.row.status === 'pending') && d.status === 'forfeited')
-    .map((d) => d.row.dayNumber)
-  const openNumbers = derived
-    .filter((d) => d.row.status === 'locked' && d.status === 'pending')
-    .map((d) => d.row.dayNumber)
-  if (forfeitNumbers.length > 0) {
-    await db
-      .update(day)
-      .set({ status: 'forfeited' })
-      .where(and(eq(day.challengeId, challengeId), inArray(day.dayNumber, forfeitNumbers)))
-  }
-  if (openNumbers.length > 0) {
-    await db
-      .update(day)
-      .set({ status: 'pending' })
-      .where(and(eq(day.challengeId, challengeId), inArray(day.dayNumber, openNumbers)))
-  }
+  const derived = challengeRow.days.map((d) => ({
+    row: d,
+    status: currentDayStatus(d.status, toDayWindow(d), now),
+  }))
 
   let account: EscrowChallengeAccount | null = null
-  if (challengeRow.escrowAddress) {
+  if (challengeRow.status === 'active' && challengeRow.escrowAddress) {
     try {
       account = await readChallengeAccount(challengeRow.escrowAddress)
-      if (account) {
-        // No cron: lapsed days are swept to the treasury when the dashboard loads.
-        const lapsed = lapsedUnresolvedDays(account, BigInt(Math.floor(now.getTime() / 1000)))
-        if (lapsed.length > 0) {
-          try {
-            await forfeitDaysOnChain(challengeRow.escrowAddress, lapsed)
-            account = await readChallengeAccount(challengeRow.escrowAddress)
-          } catch (error) {
-            console.error('[dashboard] forfeit sweep failed:', error)
-          }
-        }
-      } else if (challengeRow.status === 'active') {
-        // The user closed the escrow account after every day was paid out or forfeited.
-        await db
-          .update(challenge)
-          .set({ status: 'settled', settledAt: now })
-          .where(and(eq(challenge.id, challengeId), eq(challenge.status, 'active')))
-        challengeView.status = 'settled'
-      }
     } catch (error) {
+      // The ledger still renders from the database; only on-chain amounts are missing.
       console.error('[dashboard] reading the escrow account failed:', error)
     }
   }

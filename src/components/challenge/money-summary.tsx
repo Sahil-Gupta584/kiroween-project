@@ -1,5 +1,5 @@
 import type { DashboardView } from '#/lib/server/challenges'
-import { formatSol } from '#/lib/format'
+import { formatUSDC } from '#/lib/format'
 import { Card } from '#/components/ui/card'
 
 export function MoneySummary({
@@ -15,18 +15,18 @@ export function MoneySummary({
   if (escrow) {
     return (
       <div className="grid grid-cols-2 gap-3 sm:gap-4">
-        <Cell label="Total staked" value={formatSol(escrow.totalLamports)} />
-        <Cell label="Held in escrow" value={formatSol(escrow.heldLamports)} />
+        <Cell label="Total staked" value={formatUSDC(escrow.totalUnits)} />
+        <Cell label="Held in escrow" value={formatUSDC(escrow.heldUnits)} />
         <Cell
           label="Claimable now"
-          value={formatSol(escrow.claimableLamports)}
-          tone={escrow.claimableLamports > 0 ? 'emerald' : 'default'}
+          value={formatUSDC(escrow.claimableUnits)}
+          tone={escrow.claimableUnits > 0 ? 'emerald' : 'default'}
         />
-        <Cell label="Claimed" value={formatSol(escrow.claimedLamports)} tone="emerald" />
+        <Cell label="Claimed" value={formatUSDC(escrow.claimedUnits)} tone="emerald" />
         <Cell
           label="Forfeited"
-          value={formatSol(escrow.forfeitedLamports)}
-          tone={escrow.forfeitedLamports > 0 ? 'rose' : 'default'}
+          value={formatUSDC(escrow.forfeitedUnits)}
+          tone={escrow.forfeitedUnits > 0 ? 'rose' : 'default'}
         />
       </div>
     )
@@ -34,12 +34,12 @@ export function MoneySummary({
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:gap-4">
-      <Cell label="Total staked" value={formatSol(challenge?.totalStakeLamports ?? 0)} />
-      <Cell label="Remaining at risk" value={formatSol(totals.remainingAmount)} />
-      <Cell label="Won back" value={formatSol(totals.wonBackBalance)} tone="emerald" />
+      <Cell label="Total staked" value={formatUSDC(challenge?.totalStakeUnits ?? 0)} />
+      <Cell label="Remaining at risk" value={formatUSDC(totals.remainingAmount)} />
+      <Cell label="Won back" value={formatUSDC(totals.wonBackBalance)} tone="emerald" />
       <Cell
         label="Forfeited"
-        value={formatSol(totals.forfeitedBalance)}
+        value={formatUSDC(totals.forfeitedBalance)}
         tone={totals.forfeitedBalance > 0 ? 'rose' : 'default'}
       />
     </div>

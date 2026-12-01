@@ -176,8 +176,8 @@
           "primaryKey": false,
           "notNull": false
         },
-        "dailyStakeLamports": {
-          "name": "dailyStakeLamports",
+        "dailyStakeUnits": {
+          "name": "dailyStakeUnits",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
@@ -188,8 +188,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "totalStakeLamports": {
-          "name": "totalStakeLamports",
+        "totalStakeUnits": {
+          "name": "totalStakeUnits",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true

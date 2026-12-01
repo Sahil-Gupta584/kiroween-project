@@ -13,7 +13,7 @@ import { BrandMark } from '#/components/brand-mark'
 const SITE_URL = 'https://fitstake-two.vercel.app'
 const SITE_TITLE = 'StakeFit - Make showing up the only option'
 const SITE_DESCRIPTION =
-  'Stake SOL on your daily workout. Do it on camera and claim the day back; miss it and lose it.'
+  'Stake USDC on your daily workout. Do it on camera and claim the day back; miss it and lose it.'
 
 export const Route = createRootRoute({
   notFoundComponent: NotFound,
