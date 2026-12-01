@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Check escrow encoding when the program changes",
+      "trigger": "PostFileSave",
+      "description": "When the Solana program or the TypeScript escrow codec is saved, runs the codec unit and property tests so the hand-written encoding can't silently drift from the Rust program.",
+      "matcher": "(solana/programs/.*\\.rs|src/lib/escrow/.*\\.ts)$",
+      "action": {
+        "type": "command",
+        "command": "npx vitest run src/lib/escrow/codec",
+        "timeout": 120
+      }
+    }
+  ]
+}
