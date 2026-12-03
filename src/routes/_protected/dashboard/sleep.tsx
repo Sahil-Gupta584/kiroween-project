@@ -4,16 +4,21 @@ import { ArrowLeft } from 'lucide-react'
 import { getSleepPage } from '#/lib/server/health'
 import type { SleepPageView } from '#/lib/server/health'
 import {
-  CheckNowButton,
   ConnectGoogleHealthCard,
+  LastNightCard,
+  RecoveryCard,
   SampleDataBadge,
-  SleepNights,
-  VitalsList,
+  SleepAveragesCard,
+  SleepWeekChart,
 } from '#/components/health/sleep-view'
 
 export const Route = createFileRoute('/_protected/dashboard/sleep')({
   component: SleepPage,
 })
+
+function latestNight(nights: SleepPageView['nights']) {
+  return [...nights].sort((a, b) => (a.endTime < b.endTime ? 1 : -1))[0]
+}
 
 function SleepPage() {
   const [view, setView] = useState<SleepPageView | null>(null)
@@ -42,7 +47,7 @@ function SleepPage() {
         <ArrowLeft className="size-4" aria-hidden="true" /> Dashboard
       </Link>
       <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0d1b2a]">
-        Sleep & sick days
+        Sleep
       </h1>
 
       {error ? (
@@ -63,11 +68,12 @@ function SleepPage() {
               {view.error}
             </p>
           ) : null}
-          {view.source ? (
+          {view.source && !view.error ? (
             <>
-              <CheckNowButton onChecked={() => void load()} />
-              <VitalsList days={view.days} />
-              <SleepNights nights={view.nights} />
+              <LastNightCard night={latestNight(view.nights)} />
+              <SleepWeekChart nights={view.nights} />
+              <SleepAveragesCard nights={view.nights} />
+              <RecoveryCard days={view.days} onChecked={() => void load()} />
             </>
           ) : null}
         </>

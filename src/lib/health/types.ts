@@ -1,9 +1,12 @@
 export type SleepNight = {
   endDate: string // yyyy-MM-dd the user woke up, in UTC
-  startTime: string
-  endTime: string
+  startTime: string // bedtime, ISO
+  endTime: string // wake time, ISO
   minutesAsleep: number
   minutesAwake: number
+  minutesToFallAsleep: number
+  // Bedtime to wake time; efficiency is minutesAsleep / minutesInSleepPeriod.
+  minutesInSleepPeriod: number
   stages: Record<string, number> // minutes per stage: DEEP, LIGHT, REM, AWAKE
 }
 

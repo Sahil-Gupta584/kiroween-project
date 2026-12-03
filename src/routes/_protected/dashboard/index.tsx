@@ -64,7 +64,7 @@ function DashboardPage() {
     <div className="space-y-4">
       <div className="flex justify-end">
         <Link to="/dashboard/sleep" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
-          <Moon className="size-4" aria-hidden="true" /> Sleep & sick days
+          <Moon className="size-4" aria-hidden="true" /> Sleep
         </Link>
       </div>
       <DashboardViewComponent data={data} onRefresh={() => void load()} />

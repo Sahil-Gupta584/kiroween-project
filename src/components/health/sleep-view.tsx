@@ -1,16 +1,42 @@
 import { useState } from 'react'
-import { Activity, HeartPulse, Loader2, Moon, Thermometer } from 'lucide-react'
+import { BedDouble, HeartPulse, Loader2, Moon, Sunrise, Thermometer, Timer } from 'lucide-react'
 import type { IllnessAssessment } from '#/lib/health/illness'
 import type { SleepNight } from '#/lib/health/types'
+import {
+  SLEEP_GOAL_MINUTES,
+  SLEEP_MIN_HEALTHY_MINUTES,
+  averageSleep,
+  formatClock,
+  formatDuration,
+  sleepEfficiency,
+} from '#/lib/health/sleep-stats'
 import type { SleepPageView } from '#/lib/server/health'
 import { checkHealthNow } from '#/lib/server/health'
 import { connectGoogleHealth } from '#/lib/auth-client'
 import { formatDate } from '#/lib/format'
 import { Button } from '#/components/ui/button'
 import { Card } from '#/components/ui/card'
+import { cn } from '#/lib/utils'
 
-function hoursAndMinutes(minutes: number): string {
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+const STAGES = [
+  { key: 'DEEP', label: 'Deep', color: 'bg-[#1e3a8a]' },
+  { key: 'REM', label: 'REM', color: 'bg-[#2b66f2]' },
+  { key: 'LIGHT', label: 'Light', color: 'bg-[#93b4f8]' },
+  { key: 'AWAKE', label: 'Awake', color: 'bg-amber-300' },
+] as const
+
+function clockOf(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
+    new Date(iso),
+  )
+}
+
+function weekdayOf(iso: string): string {
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short' }).format(new Date(iso))
+}
+
+function percent(value: number | null): string {
+  return value === null ? '–' : `${Math.round(value * 100)}%`
 }
 
 export function ConnectGoogleHealthCard() {
@@ -39,11 +65,16 @@ export function ConnectGoogleHealthCard() {
     <Card className="space-y-3 p-6">
       <h2 className="font-display text-lg font-bold text-[#0d1b2a]">Connect Google Health</h2>
       <p className="text-sm text-[#5a6678]">
-        Read sleep, resting heart rate and skin temperature from your Fitbit or Pixel Watch. If
-        your vitals show you&apos;re sick, that day&apos;s workout becomes optional and you keep
-        its stake. StakeFit only reads; it never writes to your health data.
+        See your sleep from your Fitbit or Pixel Watch: how long you slept, your sleep stages and
+        how consistent your bedtime is. Your overnight vitals also tell us when you&apos;re sick, so
+        that day&apos;s workout becomes optional. StakeFit only reads your data.
       </p>
-      <Button variant="primary" disabled={connecting} aria-busy={connecting} onClick={() => void connect()}>
+      <Button
+        variant="primary"
+        disabled={connecting}
+        aria-busy={connecting}
+        onClick={() => void connect()}
+      >
         {connecting ? (
           <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" />
         ) : (
@@ -63,9 +94,219 @@ export function ConnectGoogleHealthCard() {
 export function SampleDataBadge() {
   return (
     <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-      Sample data. No wearable is connected, so these nights and vitals are generated for the
-      demo, with Day 1 of your challenge as a sick day. Connect Google Health to use real data.
+      Sample data. No wearable is connected, so these nights and vitals are generated for the demo.
+      Connect Google Health to see your real sleep.
     </p>
+  )
+}
+
+function StageBar({ night, className }: { night: SleepNight; className?: string }) {
+  const total = STAGES.reduce((sum, stage) => sum + (night.stages[stage.key] ?? 0), 0) || 1
+  return (
+    <div
+      className={cn('flex overflow-hidden rounded-full bg-[#0d1b2a0d]', className)}
+      role="img"
+      aria-label={STAGES.map(
+        (stage) => `${stage.label} ${night.stages[stage.key] ?? 0} minutes`,
+      ).join(', ')}
+    >
+      {STAGES.map((stage) =>
+        night.stages[stage.key] ? (
+          <span
+            key={stage.key}
+            className={stage.color}
+            style={{ width: `${((night.stages[stage.key] ?? 0) / total) * 100}%` }}
+          />
+        ) : null,
+      )}
+    </div>
+  )
+}
+
+function Metric({
+  icon,
+  label,
+  value,
+}: {
+  icon: React.ReactNode
+  label: string
+  value: string
+}) {
+  return (
+    <div className="rounded-2xl border border-[#0d1b2a10] bg-[#faf8f5] p-3">
+      <p className="flex items-center gap-1.5 text-[0.68rem] font-bold uppercase tracking-wider text-[#5a6678]">
+        {icon}
+        {label}
+      </p>
+      <p className="mt-1 font-mono text-lg font-extrabold text-[#0d1b2a]">{value}</p>
+    </div>
+  )
+}
+
+export function LastNightCard({ night }: { night: SleepNight | undefined }) {
+  if (!night) {
+    return (
+      <Card className="p-6">
+        <p className="text-sm text-[#5a6678]">
+          No sleep recorded for last night yet. Your watch syncs when your phone is nearby.
+        </p>
+      </Card>
+    )
+  }
+  const short = night.minutesAsleep < SLEEP_MIN_HEALTHY_MINUTES
+  return (
+    <Card className="space-y-5 p-6">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-xs font-bold uppercase tracking-wider text-[#2b66f2]">
+            Last night · {formatDate(night.endTime)}
+          </p>
+          <p className="mt-1 font-display text-4xl font-extrabold tracking-tight text-[#0d1b2a]">
+            {formatDuration(night.minutesAsleep)}
+          </p>
+          <p className={cn('text-sm font-semibold', short ? 'text-amber-700' : 'text-emerald-700')}>
+            {short
+              ? `${formatDuration(SLEEP_MIN_HEALTHY_MINUTES - night.minutesAsleep)} short of 7 hours`
+              : 'Within the recommended 7–9 hours'}
+          </p>
+        </div>
+        <Moon className="size-10 text-[#2b66f2]/30" aria-hidden="true" />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Metric
+          icon={<BedDouble className="size-3.5" aria-hidden="true" />}
+          label="Bedtime"
+          value={clockOf(night.startTime)}
+        />
+        <Metric
+          icon={<Sunrise className="size-3.5" aria-hidden="true" />}
+          label="Woke up"
+          value={clockOf(night.endTime)}
+        />
+        <Metric
+          icon={<Moon className="size-3.5" aria-hidden="true" />}
+          label="Efficiency"
+          value={percent(sleepEfficiency(night))}
+        />
+        <Metric
+          icon={<Timer className="size-3.5" aria-hidden="true" />}
+          label="Fell asleep in"
+          value={`${night.minutesToFallAsleep} min`}
+        />
+      </div>
+
+      <div className="space-y-2">
+        <StageBar night={night} className="h-3" />
+        <ul className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+          {STAGES.map((stage) => (
+            <li key={stage.key} className="flex items-center gap-1.5 text-[#5a6678]">
+              <span className={`size-2.5 rounded-full ${stage.color}`} aria-hidden="true" />
+              <span className="font-semibold text-[#0d1b2a]">{stage.label}</span>
+              {formatDuration(night.stages[stage.key] ?? 0)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Card>
+  )
+}
+
+// Oldest night on the left. The dashed line is the 8-hour goal.
+export function SleepWeekChart({ nights }: { nights: SleepNight[] }) {
+  const ordered = [...nights].sort((a, b) => (a.endTime < b.endTime ? -1 : 1))
+  const scale = Math.max(SLEEP_GOAL_MINUTES + 60, ...ordered.map((n) => n.minutesInSleepPeriod))
+  return (
+    <Card className="space-y-4 p-6">
+      <h2 className="font-display text-lg font-bold text-[#0d1b2a]">Last {ordered.length} nights</h2>
+      {ordered.length === 0 ? (
+        <p className="text-sm text-[#5a6678]">No sleep recorded this week.</p>
+      ) : (
+        <div>
+          <div className="relative mt-5 h-40">
+            <div
+              className="absolute inset-x-0 border-t border-dashed border-emerald-500/70"
+              style={{ bottom: `${(SLEEP_GOAL_MINUTES / scale) * 100}%` }}
+              aria-hidden="true"
+            />
+            <ul className="flex h-full items-end gap-2 sm:gap-3">
+              {ordered.map((night) => (
+                <li key={night.startTime} className="flex h-full flex-1 items-end justify-center">
+                  <div
+                    className={cn(
+                      'relative w-full max-w-10 rounded-t-lg',
+                      night.minutesAsleep >= SLEEP_MIN_HEALTHY_MINUTES
+                        ? 'bg-[#2b66f2]'
+                        : 'bg-amber-400',
+                    )}
+                    style={{ height: `${(night.minutesAsleep / scale) * 100}%` }}
+                  >
+                    <span className="absolute -top-4 left-1/2 -translate-x-1/2 font-mono text-[0.65rem] font-bold text-[#0d1b2a]">
+                      {(night.minutesAsleep / 60).toFixed(1)}h
+                    </span>
+                    <span className="sr-only">
+                      {weekdayOf(night.endTime)}: {formatDuration(night.minutesAsleep)} asleep
+                    </span>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <ul className="mt-1.5 flex gap-2 sm:gap-3" aria-hidden="true">
+            {ordered.map((night) => (
+              <li
+                key={night.startTime}
+                className="flex-1 text-center text-[0.7rem] font-semibold text-[#5a6678]"
+              >
+                {weekdayOf(night.endTime)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p className="text-xs text-[#5a6678]">
+        Dashed line: 8-hour goal. Amber bars are nights under 7 hours.
+      </p>
+    </Card>
+  )
+}
+
+export function SleepAveragesCard({ nights }: { nights: SleepNight[] }) {
+  const averages = averageSleep(nights)
+  if (!averages) return null
+  const consistent = averages.bedtimeSpreadMinutes <= 30
+  return (
+    <Card className="space-y-3 p-6">
+      <h2 className="font-display text-lg font-bold text-[#0d1b2a]">Weekly averages</h2>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Metric
+          icon={<Moon className="size-3.5" aria-hidden="true" />}
+          label="Asleep"
+          value={formatDuration(averages.minutesAsleep)}
+        />
+        <Metric
+          icon={<BedDouble className="size-3.5" aria-hidden="true" />}
+          label="Bedtime"
+          value={formatClock(averages.bedtime)}
+        />
+        <Metric
+          icon={<Sunrise className="size-3.5" aria-hidden="true" />}
+          label="Wake time"
+          value={formatClock(averages.wakeTime)}
+        />
+        <Metric
+          icon={<Timer className="size-3.5" aria-hidden="true" />}
+          label="Efficiency"
+          value={percent(averages.efficiency)}
+        />
+      </div>
+      <p className="text-sm text-[#5a6678]">
+        {averages.nightsMeetingGoal} of {averages.nights} nights had at least 7 hours.{' '}
+        {consistent
+          ? `Your bedtime is consistent (within ${averages.bedtimeSpreadMinutes} min on average).`
+          : `Your bedtime varies by about ${averages.bedtimeSpreadMinutes} min. A steadier bedtime usually means better sleep.`}
+      </p>
+    </Card>
   )
 }
 
@@ -97,8 +338,14 @@ export function CheckNowButton({ onChecked }: { onChecked: () => void }) {
   }
 
   return (
-    <div className="space-y-2">
-      <Button variant="secondary" disabled={busy} aria-busy={busy} onClick={() => void run()}>
+    <div className="space-y-1.5">
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={busy}
+        aria-busy={busy}
+        onClick={() => void run()}
+      >
         {busy ? <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
         {busy ? 'Checking…' : 'Check for a sick day now'}
       </Button>
@@ -114,79 +361,16 @@ export function CheckNowButton({ onChecked }: { onChecked: () => void }) {
   )
 }
 
-const STAGE_COLORS: Record<string, string> = {
-  DEEP: 'bg-[#1e3a8a]',
-  REM: 'bg-[#2b66f2]',
-  LIGHT: 'bg-[#93b4f8]',
-  AWAKE: 'bg-amber-300',
-}
-
-function NightRow({ night }: { night: SleepNight }) {
-  const total = Object.values(night.stages).reduce((sum, minutes) => sum + minutes, 0) || 1
-  return (
-    <li className="space-y-1.5">
-      <div className="flex items-baseline justify-between text-sm">
-        <span className="font-semibold text-[#0d1b2a]">{formatDate(night.endTime)}</span>
-        <span className="font-mono font-bold text-[#0d1b2a]">
-          {hoursAndMinutes(night.minutesAsleep)} asleep
-        </span>
-      </div>
-      <div
-        className="flex h-2.5 overflow-hidden rounded-full bg-[#0d1b2a0d]"
-        role="img"
-        aria-label={Object.entries(night.stages)
-          .map(([stage, minutes]) => `${stage.toLowerCase()} ${minutes} minutes`)
-          .join(', ')}
-      >
-        {['DEEP', 'REM', 'LIGHT', 'AWAKE'].map((stage) =>
-          night.stages[stage] ? (
-            <span
-              key={stage}
-              className={STAGE_COLORS[stage]}
-              style={{ width: `${(night.stages[stage] / total) * 100}%` }}
-            />
-          ) : null,
-        )}
-      </div>
-    </li>
-  )
-}
-
-export function SleepNights({ nights }: { nights: SleepNight[] }) {
-  return (
-    <Card className="space-y-4 p-6">
-      <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[#0d1b2a]">
-        <Moon className="size-5 text-[#2b66f2]" aria-hidden="true" /> Last nights
-      </h2>
-      {nights.length === 0 ? (
-        <p className="text-sm text-[#5a6678]">No sleep recorded in the last 7 nights.</p>
-      ) : (
-        <ul className="space-y-4">
-          {nights.map((night) => (
-            <NightRow key={night.startTime} night={night} />
-          ))}
-        </ul>
-      )}
-      <p className="flex flex-wrap gap-3 text-[0.7rem] font-semibold text-[#5a6678]">
-        {Object.entries(STAGE_COLORS).map(([stage, color]) => (
-          <span key={stage} className="inline-flex items-center gap-1">
-            <span className={`size-2 rounded-full ${color}`} aria-hidden="true" />
-            {stage.toLowerCase()}
-          </span>
-        ))}
-      </p>
-    </Card>
-  )
-}
-
 function VitalsRow({ day }: { day: IllnessAssessment }) {
   const delta =
     day.restingHeartRateBpm !== null && day.restingHeartRateBaselineBpm !== null
       ? day.restingHeartRateBpm - day.restingHeartRateBaselineBpm
       : null
   return (
-    <li className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0d1b2a0d] py-2.5 last:border-0">
-      <span className="w-20 text-sm font-semibold text-[#0d1b2a]">{formatDate(`${day.date}T12:00:00Z`)}</span>
+    <li className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0d1b2a0d] py-2 last:border-0">
+      <span className="w-16 text-xs font-semibold text-[#0d1b2a]">
+        {formatDate(`${day.date}T12:00:00Z`)}
+      </span>
       <span className="inline-flex items-center gap-1 font-mono text-xs text-[#5a6678]">
         <HeartPulse className="size-3.5" aria-hidden="true" />
         {day.restingHeartRateBpm ?? '–'} bpm
@@ -201,7 +385,7 @@ function VitalsRow({ day }: { day: IllnessAssessment }) {
       <span
         className={
           day.status === 'sick'
-            ? 'rounded-full bg-rose-50 px-2 py-0.5 text-xs font-bold text-rose-700'
+            ? 'rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-700'
             : day.status === 'healthy'
               ? 'rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700'
               : 'rounded-full bg-[#0d1b2a0d] px-2 py-0.5 text-xs font-bold text-[#5a6678]'
@@ -213,22 +397,29 @@ function VitalsRow({ day }: { day: IllnessAssessment }) {
   )
 }
 
-export function VitalsList({ days }: { days: SleepPageView['days'] }) {
+// Secondary: overnight vitals and the sick-day rule that makes a workout optional.
+export function RecoveryCard({
+  days,
+  onChecked,
+}: {
+  days: SleepPageView['days']
+  onChecked: () => void
+}) {
   return (
     <Card className="space-y-3 p-6">
-      <h2 className="flex items-center gap-2 font-display text-lg font-bold text-[#0d1b2a]">
-        <Activity className="size-5 text-[#2b66f2]" aria-hidden="true" /> Sick-day check
-      </h2>
+      <h2 className="font-display text-base font-bold text-[#0d1b2a]">Overnight vitals & sick days</h2>
       <p className="text-xs text-[#5a6678]">
-        A day counts as sick when your resting heart rate is at least 5 bpm above your 14-day
-        median <strong>and</strong> your skin temperature is at least 0.8 °C above baseline. The
-        check runs once a day; sick days are excused on-chain and their stake becomes claimable.
+        If your resting heart rate is at least 5 bpm above your 14-day median <strong>and</strong>{' '}
+        your skin temperature is at least 0.8 °C above baseline, that day counts as a sick day: the
+        workout becomes optional and you keep its stake. This is a screening rule for workouts, not
+        a medical diagnosis.
       </p>
       <ul>
         {days.map((day) => (
           <VitalsRow key={day.date} day={day} />
         ))}
       </ul>
+      <CheckNowButton onChecked={onChecked} />
     </Card>
   )
 }

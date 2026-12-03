@@ -60,6 +60,8 @@ type DataPoint = {
     summary?: {
       minutesAsleep?: string
       minutesAwake?: string
+      minutesToFallAsleep?: string
+      minutesInSleepPeriod?: string
       stagesSummary?: Array<{ type: string; minutes: string }>
     }
   }
@@ -69,13 +71,19 @@ function isoDate(date: ApiDate): string {
   return `${date.year}-${String(date.month).padStart(2, '0')}-${String(date.day).padStart(2, '0')}`
 }
 
+// Filter strings name the data type with underscores (daily_resting_heart_rate); the URL path
+// uses hyphens (daily-resting-heart-rate). Anything else is a 400.
+// See https://developers.google.com/health/filters
 async function listDataPoints(
   userId: string,
   dataType: string,
   filter: string,
   pageSize: number,
+  method: 'list' | 'reconcile' = 'list',
 ): Promise<DataPoint[]> {
-  const url = new URL(`${API}/dataTypes/${dataType}/dataPoints`)
+  const url = new URL(
+    `${API}/dataTypes/${dataType}/dataPoints${method === 'reconcile' ? ':reconcile' : ''}`,
+  )
   url.searchParams.set('filter', filter)
   url.searchParams.set('pageSize', String(pageSize))
   const response = await fetch(url, {
@@ -109,13 +117,13 @@ export async function fetchDailyVitals(
     listDataPoints(
       userId,
       'daily-resting-heart-rate',
-      `dailyRestingHeartRate.date >= "${fromDate}" AND dailyRestingHeartRate.date < "${toDate}"`,
+      `daily_resting_heart_rate.date >= "${fromDate}" AND daily_resting_heart_rate.date < "${toDate}"`,
       100,
     ),
     listDataPoints(
       userId,
       'daily-sleep-temperature-derivations',
-      `dailySleepTemperatureDerivations.date >= "${fromDate}" AND dailySleepTemperatureDerivations.date < "${toDate}"`,
+      `daily_sleep_temperature_derivations.date >= "${fromDate}" AND daily_sleep_temperature_derivations.date < "${toDate}"`,
       100,
     ),
   ])
@@ -144,11 +152,14 @@ export async function fetchDailyVitals(
 }
 
 export async function fetchSleepNights(userId: string, sinceUtc: Date): Promise<SleepNight[]> {
+  // reconcile, not list: list returns overlapping nights from every source (watch, Health
+  // Connect), and only reconcile marks each day's main sleep. 25 is the maximum page size.
   const points = await listDataPoints(
     userId,
     'sleep',
     `sleep.interval.end_time >= "${sinceUtc.toISOString()}"`,
     25,
+    'reconcile',
   )
   return points
     .map((point) => point.sleep)
@@ -160,6 +171,13 @@ export async function fetchSleepNights(userId: string, sinceUtc: Date): Promise<
       endTime: sleep.interval.endTime,
       minutesAsleep: Number(sleep.summary?.minutesAsleep ?? 0),
       minutesAwake: Number(sleep.summary?.minutesAwake ?? 0),
+      minutesToFallAsleep: Number(sleep.summary?.minutesToFallAsleep ?? 0),
+      minutesInSleepPeriod: Number(
+        sleep.summary?.minutesInSleepPeriod ??
+          Math.round(
+            (Date.parse(sleep.interval.endTime) - Date.parse(sleep.interval.startTime)) / 60_000,
+          ),
+      ),
       stages: Object.fromEntries(
         (sleep.summary?.stagesSummary ?? []).map((stage) => [stage.type, Number(stage.minutes)]),
       ),

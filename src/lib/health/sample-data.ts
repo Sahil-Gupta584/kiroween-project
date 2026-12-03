@@ -37,14 +37,20 @@ export function sampleSleepNights(endDate: string, nights: number, sickDate: str
     const date = addDays(endDate, -index)
     const sick = date === sickDate
     const asleep = Math.round((sick ? 330 : 440) + wobble(date, 25))
-    const end = new Date(`${date}T07:10:00Z`)
-    const start = new Date(end.getTime() - (asleep + 35) * 60_000)
+    const awake = sick ? 70 : 35
+    const toFallAsleep = sick ? 32 : Math.round(12 + wobble(date, 5))
+    // Wake around 07:10 local-ish (UTC here; the demo only needs plausible, varied times).
+    const end = new Date(new Date(`${date}T01:40:00Z`).getTime() + wobble(`${date}w`, 20) * 60_000)
+    const period = asleep + awake + toFallAsleep
+    const start = new Date(end.getTime() - period * 60_000)
     return {
       endDate: date,
       startTime: start.toISOString(),
       endTime: end.toISOString(),
       minutesAsleep: asleep,
-      minutesAwake: sick ? 70 : 35,
+      minutesAwake: awake,
+      minutesToFallAsleep: toFallAsleep,
+      minutesInSleepPeriod: period,
       stages: {
         DEEP: Math.round(asleep * (sick ? 0.1 : 0.17)),
         REM: Math.round(asleep * 0.22),
