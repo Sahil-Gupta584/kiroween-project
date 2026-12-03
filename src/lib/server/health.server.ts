@@ -6,13 +6,7 @@ import {
   GoogleHealthError,
   isGoogleHealthConnected,
 } from '#/lib/health/google-health.server'
-import {
-  checkChallengeHealth,
-  healthSourceFor,
-  loadVitals,
-  localDateIn,
-} from '#/lib/health/health-check.server'
-import { BASELINE_DAYS, assessIllness } from '#/lib/health/illness'
+import { checkChallengeHealth, healthSourceFor, localDateIn } from '#/lib/health/health-check.server'
 import { sampleSleepNights } from '#/lib/health/sample-data'
 import type { SleepPageView } from './health'
 
@@ -36,34 +30,23 @@ export async function getSleepPageImpl(): Promise<SleepPageView> {
   const userId = session.user.id
   const connected = await isGoogleHealthConnected(userId)
   const source = await healthSourceFor(userId)
+  if (!source) return { connected, source: null, nights: [], error: null }
+
   const live = await activeChallengeOf(userId)
-  const timezone = live?.timezone ?? 'UTC'
-  const today = localDateIn(timezone, new Date())
-
-  if (!source) {
-    return { connected, source: null, nights: [], days: [], error: null }
-  }
-
+  const today = localDateIn(live?.timezone ?? 'UTC', new Date())
   try {
-    const sampleSickDate = live?.day1LocalDate ?? today
-    const from = addDays(today, -(NIGHTS_SHOWN + BASELINE_DAYS))
-    const [vitals, nights] = await Promise.all([
-      loadVitals(userId, source, from, addDays(today, 1), sampleSickDate),
+    const nights =
       source === 'google_health'
-        ? fetchSleepNights(userId, new Date(`${addDays(today, -NIGHTS_SHOWN)}T00:00:00Z`))
-        : Promise.resolve(sampleSleepNights(today, NIGHTS_SHOWN, sampleSickDate)),
-    ])
-    const days = Array.from({ length: NIGHTS_SHOWN }, (_, index) =>
-      assessIllness(addDays(today, -index), vitals),
-    )
-    return { connected, source, nights, days, error: null }
+        ? await fetchSleepNights(userId, new Date(`${addDays(today, -NIGHTS_SHOWN)}T00:00:00Z`))
+        : sampleSleepNights(today, NIGHTS_SHOWN, live?.day1LocalDate ?? today)
+    return { connected, source, nights, error: null }
   } catch (error) {
-    console.error('[sleep] loading health data failed:', error)
+    console.error('[sleep] loading sleep data failed:', error)
     const message =
       error instanceof GoogleHealthError
         ? error.message
-        : `Health data could not be loaded: ${(error as Error).message}`
-    return { connected, source, nights: [], days: [], error: message }
+        : `Sleep data could not be loaded: ${(error as Error).message}`
+    return { connected, source, nights: [], error: message }
   }
 }
 
@@ -72,8 +55,9 @@ export async function checkHealthNowImpl() {
   const live = await activeChallengeOf(session.user.id)
   if (!live) throw new Error('You have no active challenge to check.')
   try {
-    const { results } = await checkChallengeHealth(live.id)
+    const { source, results } = await checkChallengeHealth(live.id)
     return {
+      source,
       excused: results.filter((r) => r.outcome === 'excused').map((r) => r.dayNumber),
       checked: results.length,
     }

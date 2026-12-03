@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { BedDouble, HeartPulse, Loader2, Moon, Sunrise, Thermometer, Timer } from 'lucide-react'
-import type { IllnessAssessment } from '#/lib/health/illness'
+import { BedDouble, HeartPulse, Loader2, Moon, Sunrise, Timer } from 'lucide-react'
 import type { SleepNight } from '#/lib/health/types'
 import {
   SLEEP_GOAL_MINUTES,
@@ -10,8 +9,6 @@ import {
   formatDuration,
   sleepEfficiency,
 } from '#/lib/health/sleep-stats'
-import type { SleepPageView } from '#/lib/server/health'
-import { checkHealthNow } from '#/lib/server/health'
 import { connectGoogleHealth } from '#/lib/auth-client'
 import { formatDate } from '#/lib/format'
 import { Button } from '#/components/ui/button'
@@ -94,8 +91,8 @@ export function ConnectGoogleHealthCard() {
 export function SampleDataBadge() {
   return (
     <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-      Sample data. No wearable is connected, so these nights and vitals are generated for the demo.
-      Connect Google Health to see your real sleep.
+      Sample data. No wearable is connected, so these nights are generated for the demo. Connect
+      Google Health to see your real sleep.
     </p>
   )
 }
@@ -306,120 +303,6 @@ export function SleepAveragesCard({ nights }: { nights: SleepNight[] }) {
           ? `Your bedtime is consistent (within ${averages.bedtimeSpreadMinutes} min on average).`
           : `Your bedtime varies by about ${averages.bedtimeSpreadMinutes} min. A steadier bedtime usually means better sleep.`}
       </p>
-    </Card>
-  )
-}
-
-export function CheckNowButton({ onChecked }: { onChecked: () => void }) {
-  const [busy, setBusy] = useState(false)
-  const [status, setStatus] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-
-  async function run() {
-    setBusy(true)
-    setError(null)
-    setStatus(null)
-    try {
-      const { excused, checked } = await checkHealthNow()
-      setStatus(
-        excused.length > 0
-          ? `Sick day recorded for day ${excused.join(', ')}. Its stake is now claimable.`
-          : checked > 0
-            ? 'Checked. No sick days found.'
-            : 'Nothing to check: every day so far is already settled or checked.',
-      )
-      onChecked()
-    } catch (cause) {
-      console.error('[sleep] check now failed:', cause)
-      setError((cause as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="space-y-1.5">
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={busy}
-        aria-busy={busy}
-        onClick={() => void run()}
-      >
-        {busy ? <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : null}
-        {busy ? 'Checking…' : 'Check for a sick day now'}
-      </Button>
-      <p role="status" aria-live="polite" className="text-xs font-semibold text-emerald-700">
-        {status}
-      </p>
-      {error ? (
-        <p role="alert" className="text-xs font-semibold text-rose-700">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  )
-}
-
-function VitalsRow({ day }: { day: IllnessAssessment }) {
-  const delta =
-    day.restingHeartRateBpm !== null && day.restingHeartRateBaselineBpm !== null
-      ? day.restingHeartRateBpm - day.restingHeartRateBaselineBpm
-      : null
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0d1b2a0d] py-2 last:border-0">
-      <span className="w-16 text-xs font-semibold text-[#0d1b2a]">
-        {formatDate(`${day.date}T12:00:00Z`)}
-      </span>
-      <span className="inline-flex items-center gap-1 font-mono text-xs text-[#5a6678]">
-        <HeartPulse className="size-3.5" aria-hidden="true" />
-        {day.restingHeartRateBpm ?? '–'} bpm
-        {delta !== null ? ` (${delta >= 0 ? '+' : ''}${Math.round(delta)})` : ''}
-      </span>
-      <span className="inline-flex items-center gap-1 font-mono text-xs text-[#5a6678]">
-        <Thermometer className="size-3.5" aria-hidden="true" />
-        {day.skinTemperatureDeltaCelsius !== null
-          ? `${day.skinTemperatureDeltaCelsius >= 0 ? '+' : ''}${day.skinTemperatureDeltaCelsius.toFixed(1)} °C`
-          : '–'}
-      </span>
-      <span
-        className={
-          day.status === 'sick'
-            ? 'rounded-full bg-violet-50 px-2 py-0.5 text-xs font-bold text-violet-700'
-            : day.status === 'healthy'
-              ? 'rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700'
-              : 'rounded-full bg-[#0d1b2a0d] px-2 py-0.5 text-xs font-bold text-[#5a6678]'
-        }
-      >
-        {day.status === 'sick' ? '🤒 Sick' : day.status === 'healthy' ? 'Normal' : 'No data'}
-      </span>
-    </li>
-  )
-}
-
-// Secondary: overnight vitals and the sick-day rule that makes a workout optional.
-export function RecoveryCard({
-  days,
-  onChecked,
-}: {
-  days: SleepPageView['days']
-  onChecked: () => void
-}) {
-  return (
-    <Card className="space-y-3 p-6">
-      <h2 className="font-display text-base font-bold text-[#0d1b2a]">Overnight vitals & sick days</h2>
-      <p className="text-xs text-[#5a6678]">
-        If your resting heart rate is at least 5 bpm above your 14-day median <strong>and</strong>{' '}
-        your skin temperature is at least 0.8 °C above baseline, that day counts as a sick day: the
-        workout becomes optional and you keep its stake. This is a screening rule for workouts, not
-        a medical diagnosis.
-      </p>
-      <ul>
-        {days.map((day) => (
-          <VitalsRow key={day.date} day={day} />
-        ))}
-      </ul>
-      <CheckNowButton onChecked={onChecked} />
     </Card>
   )
 }

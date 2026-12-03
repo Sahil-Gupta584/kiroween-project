@@ -6,7 +6,6 @@ import type { SleepPageView } from '#/lib/server/health'
 import {
   ConnectGoogleHealthCard,
   LastNightCard,
-  RecoveryCard,
   SampleDataBadge,
   SleepAveragesCard,
   SleepWeekChart,
@@ -73,7 +72,6 @@ function SleepPage() {
               <LastNightCard night={latestNight(view.nights)} />
               <SleepWeekChart nights={view.nights} />
               <SleepAveragesCard nights={view.nights} />
-              <RecoveryCard days={view.days} onChecked={() => void load()} />
             </>
           ) : null}
         </>

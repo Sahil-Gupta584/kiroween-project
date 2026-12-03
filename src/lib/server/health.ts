@@ -1,5 +1,4 @@
 import { createServerFn } from '@tanstack/react-start'
-import type { IllnessAssessment } from '#/lib/health/illness'
 import type { HealthSource, SleepNight } from '#/lib/health/types'
 import * as server from './health.server'
 
@@ -8,8 +7,6 @@ export type SleepPageView = {
   connected: boolean
   source: HealthSource | null
   nights: SleepNight[]
-  // Most recent first.
-  days: IllnessAssessment[]
   error: string | null
 }
 

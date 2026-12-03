@@ -8,6 +8,7 @@ import { updateRoutine } from '#/lib/server/challenges'
 import { MoneySummary } from './money-summary'
 import { EscrowPanel, PendingDepositCard } from './escrow-panel'
 import { ChallengeCalendar } from './challenge-calendar'
+import { SickDayCheck } from '#/components/health/sick-day-check'
 import { ExerciseDrawer, EXERCISE_CATALOG } from './exercise-drawer'
 import type { CatalogExerciseItem } from './exercise-drawer'
 import { ExerciseMascot } from './exercise-mascots'
@@ -246,6 +247,8 @@ export function DashboardView({
           </Link>
         </div>
       ) : null}
+
+      {challenge.status === 'active' ? <SickDayCheck onChecked={onRefresh} /> : null}
 
       {/* User Requested: Interactive Calendar Component with Month Turners & Status on each day */}
       <ChallengeCalendar days={days} dailyStakeUnits={challenge.dailyStakeUnits} />
