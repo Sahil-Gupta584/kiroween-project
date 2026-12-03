@@ -18,6 +18,10 @@ export type DailyVitals = {
   restingHeartRateBpm: number | null
   // Nightly skin temperature minus the device's baseline, from daily-sleep-temperature-derivations.
   skinTemperatureDeltaCelsius: number | null
+  // Overnight extras for the sleep page; the sick-day rule doesn't use them.
+  hrvMilliseconds?: number | null
+  spo2Percent?: number | null
+  breathsPerMinute?: number | null
 }
 
 export type IllnessAssessment = {

@@ -27,6 +27,9 @@ export function sampleDailyVitals(fromDate: string, toDate: string, sickDate: st
       date,
       restingHeartRateBpm: Math.round((sick ? 68 : 59) + wobble(date, 1.5)),
       skinTemperatureDeltaCelsius: Number(((sick ? 1.3 : 0.05) + wobble(date, 0.15)).toFixed(2)),
+      hrvMilliseconds: Math.round((sick ? 31 : 46) + wobble(`${date}h`, 4)),
+      spo2Percent: Number(((sick ? 94.6 : 96.4) + wobble(`${date}o`, 0.5)).toFixed(1)),
+      breathsPerMinute: Number(((sick ? 16.8 : 14.2) + wobble(`${date}b`, 0.4)).toFixed(1)),
     })
   }
   return days
@@ -52,9 +55,9 @@ export function sampleSleepNights(endDate: string, nights: number, sickDate: str
       minutesToFallAsleep: toFallAsleep,
       minutesInSleepPeriod: period,
       stages: {
-        DEEP: Math.round(asleep * (sick ? 0.1 : 0.17)),
-        REM: Math.round(asleep * 0.22),
-        LIGHT: Math.round(asleep * (sick ? 0.68 : 0.61)),
+        DEEP: Math.round(asleep * ((sick ? 0.1 : 0.17) + wobble(`${date}d`, 0.025))),
+        REM: Math.round(asleep * (0.22 + wobble(`${date}r`, 0.03))),
+        LIGHT: Math.round(asleep * ((sick ? 0.68 : 0.61) - wobble(`${date}d`, 0.025))),
         AWAKE: sick ? 70 : 35,
       },
     }

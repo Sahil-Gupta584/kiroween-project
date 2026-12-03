@@ -1,13 +1,29 @@
 import { useState } from 'react'
-import { BedDouble, HeartPulse, Loader2, Moon, Sunrise, Timer } from 'lucide-react'
+import {
+  Activity,
+  BedDouble,
+  Droplets,
+  HeartPulse,
+  Loader2,
+  Moon,
+  Sunrise,
+  Thermometer,
+  Timer,
+  Wind,
+} from 'lucide-react'
+import type { DailyVitals } from '#/lib/health/illness'
 import type { SleepNight } from '#/lib/health/types'
+import { readingOf, recoveryOf } from '#/lib/health/recovery'
+import type { Recovery, VitalKey } from '#/lib/health/recovery'
 import {
   SLEEP_GOAL_MINUTES,
   SLEEP_MIN_HEALTHY_MINUTES,
   averageSleep,
   formatClock,
   formatDuration,
+  sleepDebtMinutes,
   sleepEfficiency,
+  stageShare,
 } from '#/lib/health/sleep-stats'
 import { connectGoogleHealth } from '#/lib/auth-client'
 import { formatDate } from '#/lib/format'
@@ -268,10 +284,217 @@ export function SleepWeekChart({ nights }: { nights: SleepNight[] }) {
   )
 }
 
+const RECOVERY_COPY: Record<Recovery, { label: string; tone: string; advice: string }> = {
+  good: {
+    label: 'Good recovery',
+    tone: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    advice: 'Your HRV and resting heart rate are at or better than your baseline.',
+  },
+  fair: {
+    label: 'Fair recovery',
+    tone: 'bg-amber-50 text-amber-900 border-amber-200',
+    advice: 'Slightly off your baseline. A normal workout is fine; skip the extra sets.',
+  },
+  low: {
+    label: 'Low recovery',
+    tone: 'bg-rose-50 text-rose-800 border-rose-200',
+    advice: 'HRV is down or resting heart rate is up. Keep today’s workout easy.',
+  },
+  unknown: {
+    label: 'Recovery unknown',
+    tone: 'bg-[#0d1b2a08] text-[#5a6678] border-[#0d1b2a14]',
+    advice: 'Not enough overnight HRV and heart rate history yet.',
+  },
+}
+
+const VITALS: Array<{
+  key: VitalKey
+  label: string
+  unit: string
+  digits: number
+  // Which direction is better, for the arrow colour. null: closer to baseline is better.
+  better: 'up' | 'down' | null
+  icon: React.ReactNode
+}> = [
+  {
+    key: 'restingHeartRateBpm',
+    label: 'Resting heart rate',
+    unit: 'bpm',
+    digits: 0,
+    better: 'down',
+    icon: <HeartPulse className="size-3.5" aria-hidden="true" />,
+  },
+  {
+    key: 'hrvMilliseconds',
+    label: 'Heart rate variability',
+    unit: 'ms',
+    digits: 0,
+    better: 'up',
+    icon: <Activity className="size-3.5" aria-hidden="true" />,
+  },
+  {
+    key: 'spo2Percent',
+    label: 'Blood oxygen',
+    unit: '%',
+    digits: 1,
+    better: 'up',
+    icon: <Droplets className="size-3.5" aria-hidden="true" />,
+  },
+  {
+    key: 'breathsPerMinute',
+    label: 'Breathing rate',
+    unit: '/min',
+    digits: 1,
+    better: null,
+    icon: <Wind className="size-3.5" aria-hidden="true" />,
+  },
+]
+
+function addDays(date: string, days: number): string {
+  const value = new Date(`${date}T12:00:00Z`)
+  value.setUTCDate(value.getUTCDate() + days)
+  return value.toISOString().slice(0, 10)
+}
+
+function VitalTile({
+  vital,
+  vitals,
+  today,
+}: {
+  vital: (typeof VITALS)[number]
+  vitals: DailyVitals[]
+  today: string
+}) {
+  const reading = readingOf(vitals, today, vital.key)
+  const week = Array.from({ length: 7 }, (_, index) => {
+    const date = addDays(today, index - 6)
+    return { date, value: readingOf(vitals, date, vital.key).value }
+  })
+  const values = week.map((d) => d.value).filter((v): v is number => v !== null)
+  const low = Math.min(...values)
+  const high = Math.max(...values)
+  const delta =
+    reading.value !== null && reading.baseline !== null ? reading.value - reading.baseline : null
+  const good =
+    delta === null || vital.better === null || Math.abs(delta) < 10 ** -vital.digits
+      ? null
+      : (vital.better === 'up') === delta > 0
+  return (
+    <div className="rounded-2xl border border-[#0d1b2a10] bg-[#faf8f5] p-3">
+      <p className="flex items-center gap-1.5 text-[0.68rem] font-bold uppercase tracking-wider text-[#5a6678]">
+        {vital.icon}
+        {vital.label}
+      </p>
+      <p className="mt-1 font-mono text-lg font-extrabold text-[#0d1b2a]">
+        {reading.value !== null ? `${reading.value.toFixed(vital.digits)} ${vital.unit}` : '–'}
+      </p>
+      <p
+        className={cn(
+          'text-xs font-semibold',
+          good === null ? 'text-[#5a6678]' : good ? 'text-emerald-700' : 'text-amber-700',
+        )}
+      >
+        {delta !== null && reading.baseline !== null
+          ? `${delta >= 0 ? '+' : ''}${delta.toFixed(vital.digits)} vs your ${reading.baseline.toFixed(vital.digits)} baseline`
+          : 'Baseline builds after 5 nights'}
+      </p>
+      {values.length > 1 ? (
+        <div className="mt-2 flex h-8 items-end gap-1" aria-hidden="true">
+          {week.map((day) => (
+            <span
+              key={day.date}
+              className={cn(
+                'flex-1 rounded-sm',
+                day.date === today ? 'bg-[#2b66f2]' : 'bg-[#2b66f2]/30',
+              )}
+              style={{
+                height:
+                  day.value === null
+                    ? '2px'
+                    : `${high === low ? 60 : 20 + ((day.value - low) / (high - low)) * 80}%`,
+              }}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function OvernightVitalsCard({ vitals, today }: { vitals: DailyVitals[]; today: string }) {
+  const recovery = RECOVERY_COPY[recoveryOf(vitals, today)]
+  const skin = vitals.find((entry) => entry.date === today)?.skinTemperatureDeltaCelsius ?? null
+  return (
+    <Card className="space-y-4 p-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-display text-lg font-bold text-[#0d1b2a]">Overnight vitals</h2>
+        <span className={cn('rounded-full border px-3 py-1 text-xs font-bold', recovery.tone)}>
+          {recovery.label}
+        </span>
+      </div>
+      <p className="text-sm text-[#5a6678]">{recovery.advice}</p>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {VITALS.map((vital) => (
+          <VitalTile key={vital.key} vital={vital} vitals={vitals} today={today} />
+        ))}
+      </div>
+      <p className="flex items-center gap-1.5 text-xs text-[#5a6678]">
+        <Thermometer className="size-3.5" aria-hidden="true" />
+        Skin temperature:{' '}
+        <span className="font-mono font-bold text-[#0d1b2a]">
+          {skin !== null ? `${skin >= 0 ? '+' : ''}${skin.toFixed(1)} °C` : '–'}
+        </span>{' '}
+        vs your baseline. Baselines are your own 14-night medians, not population norms.
+      </p>
+    </Card>
+  )
+}
+
+export function StageTrendCard({ nights }: { nights: SleepNight[] }) {
+  const ordered = [...nights].sort((a, b) => (a.endTime < b.endTime ? -1 : 1))
+  const withStages = ordered.filter((night) => stageShare(night, 'DEEP') !== null)
+  if (withStages.length === 0) return null
+  const average = (stage: 'DEEP' | 'REM') =>
+    withStages.reduce((sum, night) => sum + (stageShare(night, stage) ?? 0), 0) / withStages.length
+  return (
+    <Card className="space-y-4 p-6">
+      <h2 className="font-display text-lg font-bold text-[#0d1b2a]">Deep and REM sleep</h2>
+      <ul className="space-y-2.5">
+        {withStages.map((night) => {
+          const deep = stageShare(night, 'DEEP') ?? 0
+          const rem = stageShare(night, 'REM') ?? 0
+          return (
+            <li key={night.startTime} className="flex items-center gap-3">
+              <span className="w-9 text-xs font-semibold text-[#5a6678]">{weekdayOf(night.endTime)}</span>
+              <div
+                className="flex h-3 flex-1 overflow-hidden rounded-full bg-[#93b4f8]/40"
+                role="img"
+                aria-label={`Deep ${Math.round(deep * 100)}%, REM ${Math.round(rem * 100)}%`}
+              >
+                <span className="bg-[#1e3a8a]" style={{ width: `${deep * 100}%` }} />
+                <span className="bg-[#2b66f2]" style={{ width: `${rem * 100}%` }} />
+              </div>
+              <span className="w-24 text-right font-mono text-xs text-[#0d1b2a]">
+                {Math.round(deep * 100)}% · {Math.round(rem * 100)}%
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="text-xs text-[#5a6678]">
+        Deep (dark) and REM (blue) as a share of time asleep. This week: deep{' '}
+        {Math.round(average('DEEP') * 100)}%, REM {Math.round(average('REM') * 100)}%. Adults
+        typically spend about 13–23% in deep sleep and 20–25% in REM.
+      </p>
+    </Card>
+  )
+}
+
 export function SleepAveragesCard({ nights }: { nights: SleepNight[] }) {
   const averages = averageSleep(nights)
   if (!averages) return null
   const consistent = averages.bedtimeSpreadMinutes <= 30
+  const debt = sleepDebtMinutes(nights)
   return (
     <Card className="space-y-3 p-6">
       <h2 className="font-display text-lg font-bold text-[#0d1b2a]">Weekly averages</h2>
@@ -298,6 +521,9 @@ export function SleepAveragesCard({ nights }: { nights: SleepNight[] }) {
         />
       </div>
       <p className="text-sm text-[#5a6678]">
+        <span className={cn('font-bold', debt > 0 ? 'text-amber-700' : 'text-emerald-700')}>
+          {debt > 0 ? `Sleep debt: ${formatDuration(debt)} this week.` : 'No sleep debt this week.'}
+        </span>{' '}
         {averages.nightsMeetingGoal} of {averages.nights} nights had at least 7 hours.{' '}
         {consistent
           ? `Your bedtime is consistent (within ${averages.bedtimeSpreadMinutes} min on average).`

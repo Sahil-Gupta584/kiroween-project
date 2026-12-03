@@ -7,7 +7,8 @@ export type SleepNight = {
   minutesToFallAsleep: number
   // Bedtime to wake time; efficiency is minutesAsleep / minutesInSleepPeriod.
   minutesInSleepPeriod: number
-  stages: Record<string, number> // minutes per stage: DEEP, LIGHT, REM, AWAKE
+  // Minutes per stage. Classic (non-staged) nights have no DEEP/REM/LIGHT.
+  stages: Partial<Record<string, number>>
 }
 
 // Requested only from /dashboard/sleep, never at login: login asks for name and email only.

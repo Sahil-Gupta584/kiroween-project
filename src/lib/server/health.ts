@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import type { DailyVitals } from '#/lib/health/illness'
 import type { HealthSource, SleepNight } from '#/lib/health/types'
 import * as server from './health.server'
 
@@ -7,6 +8,9 @@ export type SleepPageView = {
   connected: boolean
   source: HealthSource | null
   nights: SleepNight[]
+  // Overnight vitals, oldest first, with enough history for baselines.
+  vitals: DailyVitals[]
+  today: string | null // yyyy-MM-dd in the user's timezone
   error: string | null
 }
 

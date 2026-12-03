@@ -6,9 +6,11 @@ import type { SleepPageView } from '#/lib/server/health'
 import {
   ConnectGoogleHealthCard,
   LastNightCard,
+  OvernightVitalsCard,
   SampleDataBadge,
   SleepAveragesCard,
   SleepWeekChart,
+  StageTrendCard,
 } from '#/components/health/sleep-view'
 
 export const Route = createFileRoute('/_protected/dashboard/sleep')({
@@ -70,7 +72,9 @@ function SleepPage() {
           {view.source && !view.error ? (
             <>
               <LastNightCard night={latestNight(view.nights)} />
+              {view.today ? <OvernightVitalsCard vitals={view.vitals} today={view.today} /> : null}
               <SleepWeekChart nights={view.nights} />
+              <StageTrendCard nights={view.nights} />
               <SleepAveragesCard nights={view.nights} />
             </>
           ) : null}

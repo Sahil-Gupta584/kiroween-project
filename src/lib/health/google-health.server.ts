@@ -39,7 +39,7 @@ async function accessToken(userId: string): Promise<string> {
     throw new GoogleHealthError('Google Health is not connected.', 'not-connected')
   }
   const token = await auth.api.getAccessToken({ body: { accountId: row.id, userId } })
-  if (!token?.accessToken) {
+  if (!token.accessToken) {
     throw new GoogleHealthError('Google did not return an access token.', 'not-connected')
   }
   return token.accessToken
@@ -54,6 +54,9 @@ type DataPoint = {
     nightlyTemperatureCelsius: number
     baselineTemperatureCelsius?: number
   }
+  dailyHeartRateVariability?: { date: ApiDate; averageHeartRateVariabilityMilliseconds?: number }
+  dailyOxygenSaturation?: { date: ApiDate; averagePercentage: number }
+  dailyRespiratoryRate?: { date: ApiDate; breathsPerMinute: number }
   sleep?: {
     interval: { startTime: string; endTime: string }
     metadata?: { mainSleep?: boolean }
@@ -112,20 +115,25 @@ export async function fetchDailyVitals(
   userId: string,
   fromDate: string,
   toDate: string,
+  // The sleep page also wants HRV, SpO2 and breathing rate; the sick-day cron doesn't.
+  options: { overnightExtras?: boolean } = {},
 ): Promise<DailyVitals[]> {
-  const [restingHeartRate, temperature] = await Promise.all([
-    listDataPoints(
+  const daily = (dataType: string) => {
+    const field = dataType.replace(/-/g, '_')
+    return listDataPoints(
       userId,
-      'daily-resting-heart-rate',
-      `daily_resting_heart_rate.date >= "${fromDate}" AND daily_resting_heart_rate.date < "${toDate}"`,
+      dataType,
+      `${field}.date >= "${fromDate}" AND ${field}.date < "${toDate}"`,
       100,
-    ),
-    listDataPoints(
-      userId,
-      'daily-sleep-temperature-derivations',
-      `daily_sleep_temperature_derivations.date >= "${fromDate}" AND daily_sleep_temperature_derivations.date < "${toDate}"`,
-      100,
-    ),
+    )
+  }
+  const none = Promise.resolve([] as DataPoint[])
+  const [restingHeartRate, temperature, hrv, spo2, breathing] = await Promise.all([
+    daily('daily-resting-heart-rate'),
+    daily('daily-sleep-temperature-derivations'),
+    options.overnightExtras ? daily('daily-heart-rate-variability') : none,
+    options.overnightExtras ? daily('daily-oxygen-saturation') : none,
+    options.overnightExtras ? daily('daily-respiratory-rate') : none,
   ])
 
   const byDate = new Map<string, DailyVitals>()
@@ -147,6 +155,20 @@ export async function fetchDailyVitals(
       entry(isoDate(value.date)).skinTemperatureDeltaCelsius =
         value.nightlyTemperatureCelsius - value.baselineTemperatureCelsius
     }
+  }
+  for (const point of hrv) {
+    const value = point.dailyHeartRateVariability
+    if (value?.averageHeartRateVariabilityMilliseconds !== undefined) {
+      entry(isoDate(value.date)).hrvMilliseconds = value.averageHeartRateVariabilityMilliseconds
+    }
+  }
+  for (const point of spo2) {
+    const value = point.dailyOxygenSaturation
+    if (value) entry(isoDate(value.date)).spo2Percent = value.averagePercentage
+  }
+  for (const point of breathing) {
+    const value = point.dailyRespiratoryRate
+    if (value) entry(isoDate(value.date)).breathsPerMinute = value.breathsPerMinute
   }
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1))
 }

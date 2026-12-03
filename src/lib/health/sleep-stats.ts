@@ -55,6 +55,21 @@ export function averageSleep(nights: SleepNight[]): SleepAverages | null {
   }
 }
 
+// Minutes below 7 hours, summed over the nights. Nights over 7 hours don't pay debt back: one
+// long night doesn't make up for a short week.
+export function sleepDebtMinutes(nights: SleepNight[]): number {
+  return nights.reduce(
+    (debt, night) => debt + Math.max(0, SLEEP_MIN_HEALTHY_MINUTES - night.minutesAsleep),
+    0,
+  )
+}
+
+// Share of time asleep spent in a stage (0–1), or null when the night has no stage data.
+export function stageShare(night: SleepNight, stage: 'DEEP' | 'REM'): number | null {
+  const asleep = (night.stages.DEEP ?? 0) + (night.stages.REM ?? 0) + (night.stages.LIGHT ?? 0)
+  return asleep > 0 ? (night.stages[stage] ?? 0) / asleep : null
+}
+
 export function formatDuration(minutes: number): string {
   return `${Math.floor(minutes / 60)}h ${String(Math.round(minutes % 60)).padStart(2, '0')}m`
 }
