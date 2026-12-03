@@ -12,11 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as LoginRouteImport } from './routes/login'
-import { Route as ProtectedDashboardRouteImport } from './routes/_protected/dashboard'
 import { Route as ProtectedHistoryRouteImport } from './routes/_protected/history'
 import { Route as ProtectedRecordRouteImport } from './routes/_protected/record'
 import { Route as ProtectedSetupRouteImport } from './routes/_protected/setup'
+import { Route as ProtectedDashboardIndexRouteImport } from './routes/_protected/dashboard/index'
+import { Route as ProtectedDashboardSleepRouteImport } from './routes/_protected/dashboard/sleep'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiCronHealthCheckRouteImport } from './routes/api/cron/health-check'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -31,11 +33,6 @@ const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
   getParentRoute: () => rootRouteImport,
-} as any)
-const ProtectedDashboardRoute = ProtectedDashboardRouteImport.update({
-  id: '/dashboard',
-  path: '/dashboard',
-  getParentRoute: () => ProtectedRoute,
 } as any)
 const ProtectedHistoryRoute = ProtectedHistoryRouteImport.update({
   id: '/history',
@@ -52,70 +49,97 @@ const ProtectedSetupRoute = ProtectedSetupRouteImport.update({
   path: '/setup',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const ProtectedDashboardIndexRoute = ProtectedDashboardIndexRouteImport.update({
+  id: '/dashboard/',
+  path: '/dashboard/',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedDashboardSleepRoute = ProtectedDashboardSleepRouteImport.update({
+  id: '/dashboard/sleep',
+  path: '/dashboard/sleep',
+  getParentRoute: () => ProtectedRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiCronHealthCheckRoute = ApiCronHealthCheckRouteImport.update({
+  id: '/api/cron/health-check',
+  path: '/api/cron/health-check',
   getParentRoute: () => rootRouteImport,
 } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/dashboard': typeof ProtectedDashboardRoute
   '/history': typeof ProtectedHistoryRoute
   '/record': typeof ProtectedRecordRoute
   '/setup': typeof ProtectedSetupRoute
+  '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/health-check': typeof ApiCronHealthCheckRoute
+  '/dashboard/': typeof ProtectedDashboardIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
-  '/dashboard': typeof ProtectedDashboardRoute
   '/history': typeof ProtectedHistoryRoute
   '/record': typeof ProtectedRecordRoute
   '/setup': typeof ProtectedSetupRoute
+  '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/health-check': typeof ApiCronHealthCheckRoute
+  '/dashboard': typeof ProtectedDashboardIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_protected': typeof ProtectedRouteWithChildren
   '/login': typeof LoginRoute
-  '/_protected/dashboard': typeof ProtectedDashboardRoute
   '/_protected/history': typeof ProtectedHistoryRoute
   '/_protected/record': typeof ProtectedRecordRoute
   '/_protected/setup': typeof ProtectedSetupRoute
+  '/_protected/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/health-check': typeof ApiCronHealthCheckRoute
+  '/_protected/dashboard/': typeof ProtectedDashboardIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
     | '/login'
-    | '/dashboard'
     | '/history'
     | '/record'
     | '/setup'
+    | '/dashboard/sleep'
     | '/api/auth/$'
+    | '/api/cron/health-check'
+    | '/dashboard/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/login'
-    | '/dashboard'
     | '/history'
     | '/record'
     | '/setup'
+    | '/dashboard/sleep'
     | '/api/auth/$'
+    | '/api/cron/health-check'
+    | '/dashboard'
   id:
     | '__root__'
     | '/'
     | '/_protected'
     | '/login'
-    | '/_protected/dashboard'
     | '/_protected/history'
     | '/_protected/record'
     | '/_protected/setup'
+    | '/_protected/dashboard/sleep'
     | '/api/auth/$'
+    | '/api/cron/health-check'
+    | '/_protected/dashboard/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -123,6 +147,7 @@ export interface RootRouteChildren {
   ProtectedRoute: typeof ProtectedRouteWithChildren
   LoginRoute: typeof LoginRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiCronHealthCheckRoute: typeof ApiCronHealthCheckRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -148,13 +173,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_protected/dashboard': {
-      id: '/_protected/dashboard'
-      path: '/dashboard'
-      fullPath: '/dashboard'
-      preLoaderRoute: typeof ProtectedDashboardRouteImport
-      parentRoute: typeof ProtectedRoute
-    }
     '/_protected/history': {
       id: '/_protected/history'
       path: '/history'
@@ -176,6 +194,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedSetupRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/dashboard/': {
+      id: '/_protected/dashboard/'
+      path: '/dashboard'
+      fullPath: '/dashboard/'
+      preLoaderRoute: typeof ProtectedDashboardIndexRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
+    '/_protected/dashboard/sleep': {
+      id: '/_protected/dashboard/sleep'
+      path: '/dashboard/sleep'
+      fullPath: '/dashboard/sleep'
+      preLoaderRoute: typeof ProtectedDashboardSleepRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -183,21 +215,30 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/health-check': {
+      id: '/api/cron/health-check'
+      path: '/api/cron/health-check'
+      fullPath: '/api/cron/health-check'
+      preLoaderRoute: typeof ApiCronHealthCheckRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 interface ProtectedRouteChildren {
-  ProtectedDashboardRoute: typeof ProtectedDashboardRoute
   ProtectedHistoryRoute: typeof ProtectedHistoryRoute
   ProtectedRecordRoute: typeof ProtectedRecordRoute
   ProtectedSetupRoute: typeof ProtectedSetupRoute
+  ProtectedDashboardSleepRoute: typeof ProtectedDashboardSleepRoute
+  ProtectedDashboardIndexRoute: typeof ProtectedDashboardIndexRoute
 }
 
 const ProtectedRouteChildren: ProtectedRouteChildren = {
-  ProtectedDashboardRoute: ProtectedDashboardRoute,
   ProtectedHistoryRoute: ProtectedHistoryRoute,
   ProtectedRecordRoute: ProtectedRecordRoute,
   ProtectedSetupRoute: ProtectedSetupRoute,
+  ProtectedDashboardSleepRoute: ProtectedDashboardSleepRoute,
+  ProtectedDashboardIndexRoute: ProtectedDashboardIndexRoute,
 }
 
 const ProtectedRouteWithChildren = ProtectedRoute._addFileChildren(
@@ -209,6 +250,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProtectedRoute: ProtectedRouteWithChildren,
   LoginRoute: LoginRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiCronHealthCheckRoute: ApiCronHealthCheckRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

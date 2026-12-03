@@ -8,6 +8,20 @@
       "when": 1796105724738,
       "tag": "0000_bent_guardsmen",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796130000000,
+      "tag": "0001_usdc_stake_units",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796200000000,
+      "tag": "0002_sick_days",
+      "breakpoints": true
     }
   ]
 }

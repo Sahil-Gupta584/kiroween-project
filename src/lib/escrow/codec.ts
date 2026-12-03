@@ -13,7 +13,7 @@ export const DEADLINE_GRACE_SECONDS = 7_200
 export const USDC_DECIMALS = 6
 export const UNITS_PER_DOLLAR = 1_000_000
 
-export const CHALLENGE_ACCOUNT_SIZE = 8 + 32 + 16 + 32 + 32 + 8 + 2 + 8 + BITMAP_LEN * 3 + 2
+export const CHALLENGE_ACCOUNT_SIZE = 8 + 32 + 16 + 32 + 32 + 8 + 2 + 8 + BITMAP_LEN * 4 + 2
 export const CONFIG_ACCOUNT_SIZE = 8 + 32 * 4 + 1
 
 // Anchor numbers `#[error_code]` variants from 6000 in declaration order.
@@ -33,6 +33,8 @@ export const ESCROW_ERROR_CODES = {
   WrongMint: 6012,
   WrongRentPayer: 6013,
   Overflow: 6014,
+  AlreadyExcused: 6015,
+  TooManyExcusedDays: 6016,
 } as const
 
 export type EscrowInstructionName =
@@ -40,6 +42,7 @@ export type EscrowInstructionName =
   | 'update_config'
   | 'create_challenge'
   | 'record_completion'
+  | 'excuse_day'
   | 'claim'
   | 'forfeit_day'
   | 'close_challenge'
@@ -55,6 +58,7 @@ export type EscrowChallengeAccount = {
   completed: boolean[]
   claimed: boolean[]
   forfeited: boolean[]
+  excused: boolean[]
   bump: number
   vaultBump: number
 }
@@ -198,6 +202,7 @@ export async function decodeChallengeAccount(data: Uint8Array): Promise<EscrowCh
   const completed = readBitmap(take(BITMAP_LEN), totalDays)
   const claimed = readBitmap(take(BITMAP_LEN), totalDays)
   const forfeited = readBitmap(take(BITMAP_LEN), totalDays)
+  const excused = readBitmap(take(BITMAP_LEN), totalDays)
   const bump = data[offset]
   const vaultBump = data[offset + 1]
 
@@ -212,6 +217,7 @@ export async function decodeChallengeAccount(data: Uint8Array): Promise<EscrowCh
     completed,
     claimed,
     forfeited,
+    excused,
     bump,
     vaultBump,
   }
@@ -230,6 +236,7 @@ export async function encodeChallengeAccount(account: EscrowChallengeAccount): P
     writeBitmap(account.completed),
     writeBitmap(account.claimed),
     writeBitmap(account.forfeited),
+    writeBitmap(account.excused),
     new Uint8Array([account.bump, account.vaultBump]),
   )
 }
@@ -252,13 +259,26 @@ export function dayDeadlineUnix(account: EscrowChallengeAccount, day: number): b
   return account.day1DeadlineUnix + BigInt((day - 1) * SECONDS_PER_DAY)
 }
 
-// Days the program will let anyone forfeit right now: not completed, not already forfeited,
-// and past the coarse deadline plus grace.
+// Mirrors max_excused_days in lib.rs: one sick day per started week, plus one.
+export function maxExcusedDays(totalDays: number): number {
+  return 1 + Math.floor(totalDays / 7)
+}
+
+// Completed and excused (sick) days both pay the stake back to the user.
+function isPaidToUser(account: EscrowChallengeAccount, index: number): boolean {
+  return account.completed[index] || account.excused[index]
+}
+
+function isResolved(account: EscrowChallengeAccount, index: number): boolean {
+  return isPaidToUser(account, index) || account.forfeited[index]
+}
+
+// Days the program will let anyone forfeit right now: not completed, excused or forfeited, and
+// past the coarse deadline plus grace.
 export function lapsedUnresolvedDays(account: EscrowChallengeAccount, nowUnix: bigint): number[] {
   const days: number[] = []
   for (let day = 1; day <= account.totalDays; day += 1) {
-    const index = day - 1
-    if (account.completed[index] || account.forfeited[index]) continue
+    if (isResolved(account, day - 1)) continue
     if (nowUnix > dayDeadlineUnix(account, day) + BigInt(DEADLINE_GRACE_SECONDS)) days.push(day)
   }
   return days
@@ -267,7 +287,8 @@ export function lapsedUnresolvedDays(account: EscrowChallengeAccount, nowUnix: b
 // Every day paid out to the user or forfeited, so the account can be closed.
 export function isFullyResolved(account: EscrowChallengeAccount): boolean {
   return account.completed.every(
-    (completed, index) => (completed && account.claimed[index]) || account.forfeited[index],
+    (_, index) =>
+      (isPaidToUser(account, index) && account.claimed[index]) || account.forfeited[index],
   )
 }
 
@@ -279,6 +300,7 @@ export type EscrowSummary = {
   forfeitedUnits: number
   heldUnits: number
   completedDays: number
+  excusedDays: number
   claimedDays: number
   forfeitedDays: number
   claimableDays: number
@@ -287,9 +309,10 @@ export type EscrowSummary = {
 export function summarizeEscrow(account: EscrowChallengeAccount): EscrowSummary {
   const stake = toSafeNumber(account.dailyStakeUnits)
   const completedDays = account.completed.filter(Boolean).length
+  const excusedDays = account.excused.filter(Boolean).length
   const claimedDays = account.claimed.filter(Boolean).length
   const forfeitedDays = account.forfeited.filter(Boolean).length
-  const claimableDays = completedDays - claimedDays
+  const claimableDays = completedDays + excusedDays - claimedDays
   const totalUnits = stake * account.totalDays
   return {
     totalUnits,
@@ -298,6 +321,7 @@ export function summarizeEscrow(account: EscrowChallengeAccount): EscrowSummary 
     forfeitedUnits: forfeitedDays * stake,
     heldUnits: totalUnits - (claimedDays + forfeitedDays) * stake,
     completedDays,
+    excusedDays,
     claimedDays,
     forfeitedDays,
     claimableDays,

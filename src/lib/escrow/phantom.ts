@@ -83,11 +83,31 @@ function decodeTransaction(base64: string): Transaction {
   return Transaction.from(Buffer.from(base64, 'base64'))
 }
 
+// EIP-1193-style codes Phantom uses for provider errors.
+const PHANTOM_USER_REJECTED = 4001
+
 // Sign only; the server adds the verifier signature and submits.
 export async function signWithPhantom(base64: string): Promise<string> {
   const provider = getPhantom()
   if (!provider) throw new Error('Phantom is not installed in this browser.')
-  const signed = await provider.signTransaction(decodeTransaction(base64))
+  let signed: Transaction
+  try {
+    signed = await provider.signTransaction(decodeTransaction(base64))
+  } catch (cause) {
+    const { code, message } = (cause ?? {}) as { code?: number; message?: string }
+    console.error('[wallet] Phantom signTransaction failed:', { code, message, cause })
+    if (code === PHANTOM_USER_REJECTED) {
+      throw new Error('You cancelled the request in Phantom.')
+    }
+    // Phantom reports most failures as a bare "Unexpected error". The usual causes are a
+    // transaction whose blockhash expired while the popup was open (about 60–90 s), or Phantom
+    // being on mainnet while the transaction targets devnet.
+    throw new Error(
+      `Phantom could not sign the transaction (${message ?? 'unknown error'}${code ? `, code ${code}` : ''}). ` +
+        'Check that Phantom is in Testnet mode on Solana Devnet, then try again and confirm within a minute; ' +
+        'each attempt builds a fresh transaction.',
+    )
+  }
   return signed.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64')
 }
 

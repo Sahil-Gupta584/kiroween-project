@@ -1,5 +1,6 @@
 import { createFileRoute, redirect, Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { getSession } from '#/lib/auth.functions'
 import { sendMagicLinkEmail, signInWithGoogle } from '#/lib/auth-client'
 import { BrandMark } from '#/components/brand-mark'
@@ -45,13 +46,33 @@ function LoginPage() {
   const [email, setEmail] = useState('')
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [googleLoading, setGoogleLoading] = useState(false)
+
+  // Back from Google can restore this page from the back/forward cache with the button still
+  // in its loading state.
+  useEffect(() => {
+    const reset = (event: PageTransitionEvent) => {
+      if (event.persisted) setGoogleLoading(false)
+    }
+    window.addEventListener('pageshow', reset)
+    return () => window.removeEventListener('pageshow', reset)
+  }, [])
 
   async function onGoogle() {
     setError(null)
-    const { error: err } = await signInWithGoogle('/dashboard')
-    if (err) {
-      console.error('[login] Google sign-in failed:', err)
-      setError(err.message ?? 'Google sign-in is not configured. Use the email link instead.')
+    setGoogleLoading(true)
+    try {
+      const { error: err } = await signInWithGoogle('/dashboard')
+      if (err) {
+        console.error('[login] Google sign-in failed:', err)
+        setError(err.message ?? 'Google sign-in is not configured. Use the email link instead.')
+        setGoogleLoading(false)
+      }
+      // On success the browser is navigating to Google, so the button stays in its loading state.
+    } catch (cause) {
+      console.error('[login] Google sign-in failed:', cause)
+      setError('Could not reach Google sign-in. Check your connection and try again.')
+      setGoogleLoading(false)
     }
   }
 
@@ -91,12 +112,21 @@ function LoginPage() {
             type="button"
             variant="outline"
             size="lg"
-            className="w-full flex items-center justify-center gap-3 border border-[#0d1b2a1a] bg-white py-3.5 text-sm sm:text-base font-bold text-[#0d1b2a] shadow-xs hover:bg-[#faf8f5] hover:border-[#0d1b2a2a] transition-all cursor-pointer"
+            className="w-full flex items-center justify-center gap-3 border border-[#0d1b2a1a] bg-white py-3.5 text-sm sm:text-base font-bold text-[#0d1b2a] shadow-xs hover:bg-[#faf8f5] hover:border-[#0d1b2a2a] transition-all cursor-pointer disabled:cursor-wait disabled:opacity-70"
+            disabled={googleLoading}
+            aria-busy={googleLoading}
             onClick={() => void onGoogle()}
           >
-            <GoogleLogo className="size-5 shrink-0" />
-            <span>Sign in with Google</span>
+            {googleLoading ? (
+              <Loader2 className="size-5 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+            ) : (
+              <GoogleLogo className="size-5 shrink-0" />
+            )}
+            <span>{googleLoading ? 'Redirecting to Google…' : 'Sign in with Google'}</span>
           </Button>
+          <p role="status" aria-live="polite" className="sr-only">
+            {googleLoading ? 'Redirecting to Google sign-in' : ''}
+          </p>
 
           <div className="flex items-center gap-3 text-[0.65rem] font-bold uppercase tracking-wider text-[#94a3b8]">
             <span className="h-px flex-1 bg-[#0d1b2a14]" />

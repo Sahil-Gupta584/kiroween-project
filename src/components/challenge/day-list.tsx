@@ -6,11 +6,12 @@ import { Badge } from '#/components/ui/badge'
 
 const STATUS_BADGE: Record<
   DayStatus,
-  { label: string; variant: 'success' | 'default' | 'outline' | 'destructive' }
+  { label: string; variant: 'success' | 'default' | 'outline' | 'destructive' | 'warning' }
 > = {
   locked: { label: 'Locked', variant: 'outline' },
   pending: { label: 'Open Today', variant: 'default' },
   completed: { label: 'Completed', variant: 'success' },
+  excused: { label: 'Sick day', variant: 'warning' },
   forfeited: { label: 'Missed', variant: 'destructive' },
 }
 

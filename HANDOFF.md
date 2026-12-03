@@ -22,8 +22,16 @@ treasury wallet. MediaPipe in the browser counts the reps.
   wallet `HskX8m6PnYkykTcCU17r2mE6jA5Re1c6wawR6LBi9xgx`. Devnet integration test: 7/7 pass.
   The old SOL program `6yHA9…` is closed.
 - Build: `wsl -d Ubuntu -- bash solana/scripts/build-native.sh` (builds in `~/hs-build`, because
-  `/mnt/c` is too slow; `--no-idl`; `blake3` pinned to 1.5.5 so Cargo 1.84 can parse the graph).
-  Deploy: `solana/scripts/deploy-devnet.sh`; then `scripts/init-escrow-config.mjs` once.
+  `/mnt/c` is too slow; `--no-idl`; **SBPF v3**). Devnet activated SIMD-0500 at slot 528,768,000,
+  which rejects deploying SBPF v0/v1/v2, so this needs Agave CLI >= 4.x
+  (`solana/scripts/upgrade-toolchain.sh`; currently 4.4.2, devnet runs 4.5).
+  Upgrade: `solana/scripts/upgrade-devnet.sh`. First deploy: `solana/scripts/deploy-devnet.sh`,
+  then `scripts/init-escrow-config.mjs` once.
+- Sick days: `excuse_day` (verifier only, capped at 1 + totalDays/7, allowed after the deadline
+  until the day is forfeited). Checked by the daily cron `/api/cron/health-check` (vercel.json,
+  `CRON_SECRET`) from Google Health vitals; the missed-day sweep waits up to 48 h for that check.
+  The program upgrade changed the Challenge layout (+46 bytes), so challenges created before it
+  can't be read anymore.
 - Database migration: generated (`drizzle-kiroween/`), **not applied**.
 - Kelviq: fully removed (SDK, routes, webhook, cron, table, env vars).
 - SmartSpectra: fully removed earlier (it was a fake simulated sensor).
@@ -63,10 +71,10 @@ and its tests in the same change. The app does not use the Anchor IDL.
 
 ## Still to do (owner)
 
-1. **Migration:** `npm run db:migrate`. `drizzle-kiroween/0000_bent_guardsmen.sql` was edited to
-   upgrade the existing `kiroween` schema in place: it keeps the auth tables and drops and
-   recreates `challenge`, `day`, `workout_verification` and their enums, so the one old test
-   challenge row is lost.
+1. **Migration:** `npm run db:migrate`. `0000` is already applied (it created the escrow
+   tables with lamport column names). `0001_usdc_stake_units.sql` renames `dailyStakeLamports` /
+   `totalStakeLamports` to `dailyStakeUnits` / `totalStakeUnits`; values are unchanged. Never
+   edit an applied migration: drizzle skips it, which is what caused the "Failed query" error.
 2. **Phantom:** switch to devnet (Settings → Developer settings → Testnet mode) and get devnet USDC
    from https://faucet.circle.com (Solana Devnet). No SOL needed.
 3. **Keep the verifier funded:** it pays every fee and about 0.004 SOL of rent per challenge

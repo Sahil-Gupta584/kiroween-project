@@ -22,6 +22,7 @@ import type { DayWindow, RoutineExercise } from '#/lib/challenge'
 import {
   isFullyResolved,
   lapsedUnresolvedDays,
+  maxExcusedDays,
   dollarsToUnits,
   summarizeEscrow,
 } from '#/lib/escrow/codec'
@@ -35,6 +36,7 @@ import {
   submitDepositTransaction,
   submitUserTransaction,
 } from '#/lib/escrow/escrow.server'
+import { HEALTH_DATA_WAIT_MS, healthSourceFor } from '#/lib/health/health-check.server'
 import type { CreateChallengeInput, DashboardView, EscrowView } from './challenges'
 
 const LIVE_STATES = ['pending_charge', 'active'] as const
@@ -115,7 +117,9 @@ async function prepareDepositFor(row: ChallengeRow, walletAddress: string) {
     .set({
       walletAddress,
       escrowAddress: prepared.escrowAddress,
-      depositMessageHash: prepared.messageHash,
+      // Holds the hash of the deposit's escrow instructions (cosign-policy.ts), not of the
+      // whole message: Phantom may add instructions while signing.
+      depositMessageHash: prepared.instructionsHash,
       activatedAt: preparedAt,
       startDayOffset: resolution.startDayOffset,
       day1LocalDate: windows[0].localDate,
@@ -229,9 +233,7 @@ export async function createChallengeImpl(data: CreateChallengeInput) {
     return await prepareDepositFor(row, data.walletAddress)
   } catch (error) {
     console.error('[challenge] could not prepare the deposit:', error)
-    throw new Error(
-      'The deposit transaction could not be prepared. Your challenge is saved; try again.',
-    )
+    throw new Error(`The deposit could not be prepared: ${(error as Error).message}`)
   }
 }
 
@@ -330,12 +332,40 @@ export async function submitEscrowActionImpl(data: {
 // the background when it sees lapsed days, so the page itself never waits on a transaction.
 export async function sweepLapsedDaysImpl() {
   const session = await ensureSession()
-  const { escrowAddress } = await liveChallengeWithEscrow(session.user.id)
+  const { row, escrowAddress } = await liveChallengeWithEscrow(session.user.id)
   const account = await readChallengeAccount(escrowAddress)
   if (!account) return { forfeited: 0 }
-  const lapsed = lapsedUnresolvedDays(account, BigInt(Math.floor(Date.now() / 1000)))
+  const now = new Date()
+  let lapsed = lapsedUnresolvedDays(account, BigInt(Math.floor(now.getTime() / 1000)))
+
+  // A day may still turn out to be a sick day: wait for the health check (cron or "Check now")
+  // to look at it, but no longer than HEALTH_DATA_WAIT_MS past its deadline.
+  if (lapsed.length > 0 && (await healthSourceFor(session.user.id))) {
+    const days = await db.query.day.findMany({ where: eq(day.challengeId, row.id) })
+    const awaitingCheck = new Set(
+      days
+        .filter(
+          (d) =>
+            d.healthCheckedAt === null &&
+            now.getTime() < d.windowEndUtc.getTime() + HEALTH_DATA_WAIT_MS,
+        )
+        .map((d) => d.dayNumber),
+    )
+    lapsed = lapsed.filter((dayNumber) => !awaitingCheck.has(dayNumber))
+  }
+
   if (lapsed.length === 0) return { forfeited: 0 }
   await forfeitDaysOnChain(escrowAddress, lapsed)
+  await db
+    .update(day)
+    .set({ status: 'forfeited' })
+    .where(
+      and(
+        eq(day.challengeId, row.id),
+        inArray(day.dayNumber, lapsed),
+        inArray(day.status, ['locked', 'pending']),
+      ),
+    )
   return { forfeited: lapsed.length }
 }
 
@@ -352,6 +382,8 @@ function escrowViewOf(row: ChallengeRow, account: EscrowChallengeAccount | null)
     forfeitedUnits: summary.forfeitedUnits,
     heldUnits: summary.heldUnits,
     claimableDays: summary.claimableDays,
+    excusedDays: summary.excusedDays,
+    sickDaysLeft: Math.max(0, maxExcusedDays(account.totalDays) - summary.excusedDays),
     lapsedDays: lapsedUnresolvedDays(account, BigInt(Math.floor(Date.now() / 1000))).length,
     closable: isFullyResolved(account),
   }
@@ -424,6 +456,7 @@ export async function getDashboardImpl(): Promise<DashboardView> {
   const statuses = derived.map((d) => d.status)
   const totals = computeTotals(plan, {
     completed: statuses.filter((s) => s === 'completed').length,
+    excused: statuses.filter((s) => s === 'excused').length,
     forfeited: statuses.filter((s) => s === 'forfeited').length,
   })
 
@@ -437,6 +470,7 @@ export async function getDashboardImpl(): Promise<DashboardView> {
       windowStartUtc: d.row.windowStartUtc.toISOString(),
       windowEndUtc: d.row.windowEndUtc.toISOString(),
       completedAt: d.row.completedAt ? d.row.completedAt.toISOString() : null,
+      excuseReason: d.row.excuseReason ?? null,
     })),
     totals,
   }
@@ -448,6 +482,7 @@ function zeroTotals(): DashboardView['totals'] {
     dailyStake: 0,
     totalDays: 0,
     completedDays: 0,
+    excusedDays: 0,
     forfeitedDays: 0,
     remainingDays: 0,
     wonBackBalance: 0,

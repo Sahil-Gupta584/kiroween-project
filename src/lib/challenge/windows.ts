@@ -103,6 +103,6 @@ export function derivePendingStatus(window: DayWindow, nowUtc: Date): DayStatus 
 
 // Authoritative current status: a stored terminal state wins; otherwise derive from the window.
 export function currentDayStatus(stored: DayStatus, window: DayWindow, nowUtc: Date): DayStatus {
-  if (stored === 'completed' || stored === 'forfeited') return stored
+  if (stored === 'completed' || stored === 'excused' || stored === 'forfeited') return stored
   return derivePendingStatus(window, nowUtc)
 }

@@ -1,8 +1,9 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js'
 import { env } from '#/lib/env'
 import {
+  CONFIG_ACCOUNT_SIZE,
   ESCROW_ERROR_CODES,
   UNITS_PER_DOLLAR,
   decodeChallengeAccount,
@@ -11,11 +12,13 @@ import {
   uuidToBytes,
 } from './codec'
 import type { EscrowChallengeAccount, EscrowConfigAccount } from './codec'
+import { checkCosignable, instructionsHash } from './cosign-policy'
 import {
   associatedTokenAddress,
   claimInstruction,
   closeChallengeInstruction,
   createChallengeInstruction,
+  excuseDayInstruction,
   findChallengeAddress,
   findConfigAddress,
   forfeitDayInstruction,
@@ -69,8 +72,24 @@ export function escrowAddressFor(walletAddress: string, challengeId: string): Pu
 // The config only changes through update_config, so one read per server process is enough.
 export async function readEscrowConfig(): Promise<EscrowConfigAccount> {
   if (cachedConfig) return cachedConfig
-  const info = await escrowConnection().getAccountInfo(findConfigAddress(escrowProgramId()))
-  if (!info) throw new Error('The escrow program config is not initialized on this cluster.')
+  const programId = escrowProgramId()
+  const address = findConfigAddress(programId)
+  const info = await escrowConnection().getAccountInfo(address)
+  if (!info) {
+    throw new Error(
+      `No escrow config at ${address.toBase58()} for program ${programId.toBase58()}. Check ` +
+        'SOLANA_PROGRAM_ID and restart the server, or run scripts/init-escrow-config.mjs.',
+    )
+  }
+  // A closed program's config account outlives it, so an old SOLANA_PROGRAM_ID still finds one
+  // but with the old, shorter layout.
+  if (info.data.length < CONFIG_ACCOUNT_SIZE) {
+    throw new Error(
+      `The escrow config for program ${programId.toBase58()} has an outdated layout ` +
+        `(${info.data.length} bytes, expected ${CONFIG_ACCOUNT_SIZE}). SOLANA_PROGRAM_ID points ` +
+        'at an old deployment; update it and restart the server.',
+    )
+  }
   cachedConfig = await decodeConfigAccount(new Uint8Array(info.data))
   return cachedConfig
 }
@@ -102,10 +121,6 @@ export async function readTokenBalanceUnits(walletAddress: string): Promise<numb
   }
 }
 
-function messageHash(transaction: Transaction): string {
-  return createHash('sha256').update(transaction.serializeMessage()).digest('hex')
-}
-
 async function newVerifierPaidTransaction(): Promise<Transaction> {
   const { blockhash, lastValidBlockHeight } = await escrowConnection().getLatestBlockhash()
   return new Transaction({ feePayer: verifierKeypair().publicKey, blockhash, lastValidBlockHeight })
@@ -117,15 +132,17 @@ function serializeUnsigned(transaction: Transaction): string {
     .toString('base64')
 }
 
-// Adds the verifier's signature to a transaction the user has signed and submits it. The message
-// must be byte-for-byte the one the server prepared; otherwise anyone could make the verifier pay
-// for, or co-sign, a transaction of their choosing.
-async function cosignAndSend(signedBase64: string, expectedMessageHash: string): Promise<string> {
+// Adds the verifier's signature to a transaction the user has signed and submits it. See
+// cosign-policy.ts for what the wallet may have changed; anything else is refused, otherwise
+// anyone could make the verifier pay for, or co-sign, a transaction of their choosing.
+async function cosignAndSend(signedBase64: string, expectedInstructionsHash: string): Promise<string> {
   const transaction = Transaction.from(Buffer.from(signedBase64, 'base64'))
-  if (messageHash(transaction) !== expectedMessageHash) {
-    throw new Error('The signed transaction does not match the one prepared by the server.')
+  const verifier = verifierKeypair()
+  const check = checkCosignable(transaction, verifier.publicKey, expectedInstructionsHash)
+  if (!check.ok) {
+    throw new Error(`The server will not co-sign this transaction: ${check.reason}.`)
   }
-  transaction.partialSign(verifierKeypair())
+  transaction.partialSign(verifier)
   if (!transaction.verifySignatures()) {
     throw new Error('The transaction is missing a valid wallet signature.')
   }
@@ -148,7 +165,8 @@ export async function confirmSignature(signature: string): Promise<void> {
 
 export type PreparedDeposit = {
   transactionBase64: string
-  messageHash: string
+  // Stored with the challenge and checked on submit (see cosign-policy.ts).
+  instructionsHash: string
   escrowAddress: string
 }
 
@@ -190,16 +208,16 @@ export async function prepareDepositTransaction(args: {
 
   return {
     transactionBase64: serializeUnsigned(transaction),
-    messageHash: messageHash(transaction),
+    instructionsHash: instructionsHash(transaction.instructions),
     escrowAddress: findChallengeAddress(programId, user, challengeId).toBase58(),
   }
 }
 
 export async function submitDepositTransaction(
   signedBase64: string,
-  expectedMessageHash: string,
+  expectedInstructionsHash: string,
 ): Promise<string> {
-  return cosignAndSend(signedBase64, expectedMessageHash)
+  return cosignAndSend(signedBase64, expectedInstructionsHash)
 }
 
 async function sendAsVerifier(transaction: Transaction): Promise<string> {
@@ -243,6 +261,28 @@ export async function recordCompletionOnChain(
   }
 }
 
+export async function excuseDayOnChain(
+  escrowAddress: string,
+  day: number,
+): Promise<{ signature: string | null; alreadyExcused: boolean }> {
+  const instruction = await excuseDayInstruction({
+    programId: escrowProgramId(),
+    challenge: new PublicKey(escrowAddress),
+    verifier: verifierKeypair().publicKey,
+    day,
+  })
+  try {
+    const signature = await sendAsVerifier(new Transaction().add(instruction))
+    return { signature, alreadyExcused: false }
+  } catch (error) {
+    // A retry after the chain write succeeded but the database write failed.
+    if (escrowErrorCode(error) === ESCROW_ERROR_CODES.AlreadyExcused) {
+      return { signature: null, alreadyExcused: true }
+    }
+    throw error
+  }
+}
+
 // Sweeps lapsed days to the treasury's USDC account. The program sends the stake to the
 // configured treasury regardless of who submits.
 export async function forfeitDaysOnChain(escrowAddress: string, days: number[]): Promise<string[]> {
@@ -274,7 +314,7 @@ export async function forfeitDaysOnChain(escrowAddress: string, days: number[]):
 }
 
 // A signed receipt for a prepared claim/close. The server keeps no state between preparing and
-// submitting, so it signs the message hash it built and checks the receipt on submit.
+// submitting, so it signs the instructions hash it built and checks the receipt on submit.
 function actionToken(hash: string): string {
   const mac = createHmac('sha256', env.BETTER_AUTH_SECRET).update(`escrow-action:${hash}`).digest('hex')
   return `${hash}.${mac}`
@@ -318,7 +358,7 @@ export async function prepareUserTransaction(
   const transaction = (await newVerifierPaidTransaction()).add(instruction)
   return {
     transactionBase64: serializeUnsigned(transaction),
-    actionToken: actionToken(messageHash(transaction)),
+    actionToken: actionToken(instructionsHash(transaction.instructions)),
   }
 }
 

@@ -12,9 +12,16 @@ import {
 } from './codec'
 import type { EscrowChallengeAccount } from './codec'
 
-// A day is in exactly one state, matching what the program allows:
-// untouched, completed, completed + claimed, or forfeited.
-const dayState = fc.constantFrom('open', 'completed', 'claimed', 'forfeited')
+// A day is in exactly one state, matching what the program allows: untouched, completed,
+// completed + claimed, excused (sick), excused + claimed, or forfeited.
+const dayState = fc.constantFrom(
+  'open',
+  'completed',
+  'claimed',
+  'excused',
+  'excused-claimed',
+  'forfeited',
+)
 
 const challengeAccount: fc.Arbitrary<EscrowChallengeAccount> = fc
   .record({
@@ -33,8 +40,9 @@ const challengeAccount: fc.Arbitrary<EscrowChallengeAccount> = fc
     ...rest,
     totalDays: states.length,
     completed: states.map((s) => s === 'completed' || s === 'claimed'),
-    claimed: states.map((s) => s === 'claimed'),
+    claimed: states.map((s) => s === 'claimed' || s === 'excused-claimed'),
     forfeited: states.map((s) => s === 'forfeited'),
+    excused: states.map((s) => s === 'excused' || s === 'excused-claimed'),
   }))
 
 describe('escrow codec properties', () => {
@@ -64,12 +72,13 @@ describe('escrow codec properties', () => {
     )
   })
 
-  it('never lists a day as forfeitable before its deadline plus grace, or if it was completed', () => {
+  it('never lists a day as forfeitable before its deadline plus grace, or if it was completed or excused', () => {
     fc.assert(
       fc.property(challengeAccount, fc.bigInt({ min: 0n, max: 400n * 86_400n }), (account, dt) => {
         const now = account.day1DeadlineUnix - 86_400n + dt
         for (const day of lapsedUnresolvedDays(account, now)) {
           expect(account.completed[day - 1]).toBe(false)
+          expect(account.excused[day - 1]).toBe(false)
           expect(account.forfeited[day - 1]).toBe(false)
           expect(now).toBeGreaterThan(dayDeadlineUnix(account, day) + BigInt(DEADLINE_GRACE_SECONDS))
         }
@@ -98,7 +107,7 @@ describe('escrow codec properties', () => {
     fc.assert(
       fc.property(challengeAccount, (account) => {
         const expected = account.completed.every(
-          (done, i) => (done && account.claimed[i]) || account.forfeited[i],
+          (done, i) => ((done || account.excused[i]) && account.claimed[i]) || account.forfeited[i],
         )
         expect(isFullyResolved(account)).toBe(expected)
       }),

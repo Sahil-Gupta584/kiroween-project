@@ -147,6 +147,24 @@ export async function recordCompletionInstruction(args: {
   })
 }
 
+// Same accounts as record_completion (the program reuses its account struct).
+export async function excuseDayInstruction(args: {
+  programId: PublicKey
+  challenge: PublicKey
+  verifier: PublicKey
+  day: number
+}): Promise<TransactionInstruction> {
+  return new TransactionInstruction({
+    programId: args.programId,
+    keys: [
+      { pubkey: args.challenge, isSigner: false, isWritable: true },
+      { pubkey: findConfigAddress(args.programId), isSigner: false, isWritable: false },
+      { pubkey: args.verifier, isSigner: true, isWritable: false },
+    ],
+    data: Buffer.from(await encodeInstruction('excuse_day', encodeDayArg(args.day))),
+  })
+}
+
 export async function claimInstruction(args: {
   programId: PublicKey
   challenge: PublicKey

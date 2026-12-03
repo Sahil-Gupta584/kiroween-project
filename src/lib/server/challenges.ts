@@ -37,6 +37,8 @@ export type EscrowView = {
   forfeitedUnits: number
   heldUnits: number
   claimableDays: number
+  excusedDays: number
+  sickDaysLeft: number
   // Days past their on-chain deadline that are not settled yet; swept by sweepLapsedDays.
   lapsedDays: number
   closable: boolean
@@ -67,6 +69,14 @@ export type DashboardView = {
     windowStartUtc: string
     windowEndUtc: string
     completedAt: string | null
+    // Set on sick days: the vitals that excused the workout.
+    excuseReason: {
+      source: 'google_health' | 'sample'
+      restingHeartRateBpm: number | null
+      restingHeartRateBaselineBpm: number | null
+      skinTemperatureDeltaCelsius: number | null
+      signals: string[]
+    } | null
   }>
   // USDC base units, derived from day statuses. On-chain amounts live in `escrow`.
   totals: {
@@ -74,6 +84,7 @@ export type DashboardView = {
     dailyStake: number
     totalDays: number
     completedDays: number
+    excusedDays: number
     forfeitedDays: number
     remainingDays: number
     wonBackBalance: number

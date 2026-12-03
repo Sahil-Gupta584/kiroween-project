@@ -13,6 +13,7 @@ import {
   Video,
   Calendar as CalendarIcon,
   Flame,
+  Thermometer,
 } from 'lucide-react'
 import { cn } from '#/lib/utils'
 
@@ -192,6 +193,10 @@ export function ChallengeCalendar({ days, dailyStakeUnits }: ChallengeCalendarPr
                 statusStyle = 'bg-rose-500 text-white font-bold hover:bg-rose-600 shadow-2xs'
                 statusBadgeIcon = <CloseIcon className="size-2.5 stroke-[3]" />
                 break
+              case 'excused':
+                statusStyle = 'bg-violet-600 text-white font-bold hover:bg-violet-700 shadow-2xs'
+                statusBadgeIcon = <Thermometer className="size-2.5 stroke-[3]" aria-hidden="true" />
+                break
               case 'locked':
                 statusStyle =
                   'border border-[#0d1b2a14] bg-white text-[#0d1b2a] font-semibold hover:border-[#2b66f2]/50 hover:bg-[#faf8f5]'
@@ -246,9 +251,23 @@ export function ChallengeCalendar({ days, dailyStakeUnits }: ChallengeCalendarPr
                 `● Open today. Record before midnight or lose ${formatUSDC(dailyStakeUnits)}.`}
               {selectedDayItem.status === 'forfeited' &&
                 `✕ Workout missed. ${formatUSDC(dailyStakeUnits)} went to the treasury.`}
+              {selectedDayItem.status === 'excused' &&
+                `🤒 Sick day. The workout was optional and ${formatUSDC(dailyStakeUnits)} is claimable.`}
               {selectedDayItem.status === 'locked' &&
                 `○ Upcoming day. Opens automatically at 12:00 AM local time.`}
             </p>
+            {selectedDayItem.status === 'excused' && selectedDayItem.excuseReason ? (
+              <ul className="mt-1 space-y-0.5 text-xs font-semibold text-violet-800">
+                {selectedDayItem.excuseReason.signals.map((signal) => (
+                  <li key={signal}>{signal}</li>
+                ))}
+                {selectedDayItem.excuseReason.source === 'sample' ? (
+                  <li className="text-amber-800">Sample data, no wearable connected</li>
+                ) : (
+                  <li className="text-[#5a6678]">From Google Health</li>
+                )}
+              </ul>
+            ) : null}
           </div>
 
           <div className="shrink-0 flex items-center gap-2">
@@ -260,7 +279,9 @@ export function ChallengeCalendar({ days, dailyStakeUnits }: ChallengeCalendarPr
                     ? 'default'
                     : selectedDayItem.status === 'forfeited'
                       ? 'destructive'
-                      : 'outline'
+                      : selectedDayItem.status === 'excused'
+                        ? 'warning'
+                        : 'outline'
               }
             >
               {selectedDayItem.status === 'completed'
@@ -269,7 +290,9 @@ export function ChallengeCalendar({ days, dailyStakeUnits }: ChallengeCalendarPr
                   ? 'Open Today'
                   : selectedDayItem.status === 'forfeited'
                     ? 'Missed'
-                    : 'Locked'}
+                    : selectedDayItem.status === 'excused'
+                      ? 'Sick day'
+                      : 'Locked'}
             </Badge>
 
             {selectedDayItem.status === 'pending' ? (

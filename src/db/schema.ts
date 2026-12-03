@@ -143,6 +143,7 @@ export const dayStatusEnum = appSchema.enum('DayStatus', [
   'pending',
   'completed',
   'forfeited',
+  'excused',
 ])
 
 export const challenge = appSchema.table(
@@ -215,6 +216,18 @@ export const day = appSchema.table(
     windowEndUtc: timestampTz('windowEndUtc').notNull(), // deadline
     status: dayStatusEnum('status').notNull().default('locked'),
     completedAt: timestampTz('completedAt'),
+    // Set when the health check has looked at this day's wearable data, sick or not. The missed
+    // day sweep waits for it on Google Health users, so a sick day is never forfeited first.
+    healthCheckedAt: timestampTz('healthCheckedAt'),
+    excusedAt: timestampTz('excusedAt'),
+    // The vitals that made this a sick day, shown on the calendar.
+    excuseReason: jsonb('excuseReason').$type<{
+      source: 'google_health' | 'sample'
+      restingHeartRateBpm: number | null
+      restingHeartRateBaselineBpm: number | null
+      skinTemperatureDeltaCelsius: number | null
+      signals: string[]
+    }>(),
     createdAt: timestampTz('createdAt').notNull().defaultNow(),
     updatedAt: timestampTz('updatedAt')
       .notNull()

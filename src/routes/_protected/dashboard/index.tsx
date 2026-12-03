@@ -1,10 +1,12 @@
-import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Moon } from 'lucide-react'
 import { getDashboard, sweepLapsedDays } from '#/lib/server/challenges'
 import type { DashboardView } from '#/lib/server/challenges'
 import { DashboardView as DashboardViewComponent } from '#/components/challenge/dashboard-view'
+import { buttonStyles } from '#/components/ui/button'
 
-export const Route = createFileRoute('/_protected/dashboard')({
+export const Route = createFileRoute('/_protected/dashboard/')({
   component: DashboardPage,
 })
 
@@ -58,5 +60,14 @@ function DashboardPage() {
   if (!data) {
     return <p className="text-muted">Loading your challenge…</p>
   }
-  return <DashboardViewComponent data={data} onRefresh={() => void load()} />
+  return (
+    <div className="space-y-4">
+      <div className="flex justify-end">
+        <Link to="/dashboard/sleep" className={buttonStyles({ variant: 'secondary', size: 'sm' })}>
+          <Moon className="size-4" aria-hidden="true" /> Sleep & sick days
+        </Link>
+      </div>
+      <DashboardViewComponent data={data} onRefresh={() => void load()} />
+    </div>
+  )
 }

@@ -4,7 +4,10 @@ import { currentDayStatus, derivePendingStatus } from './windows'
 
 export type CompleteDayResult =
   | { ok: true }
-  | { ok: false; reason: 'locked' | 'not-open' | 'already-completed' | 'window-closed' }
+  | {
+      ok: false
+      reason: 'locked' | 'not-open' | 'already-completed' | 'excused' | 'window-closed'
+    }
 
 // May a workout completion be accepted for this day right now?
 export function canCompleteDay(
@@ -13,6 +16,8 @@ export function canCompleteDay(
   nowUtc: Date,
 ): CompleteDayResult {
   if (stored === 'completed') return { ok: false, reason: 'already-completed' }
+  // A sick day's stake is already returned; a workout can't also count for it.
+  if (stored === 'excused') return { ok: false, reason: 'excused' }
   if (stored === 'forfeited') return { ok: false, reason: 'window-closed' }
 
   const derived = derivePendingStatus(window, nowUtc)
@@ -21,7 +26,7 @@ export function canCompleteDay(
   return { ok: true }
 }
 
-// Is every day in a terminal state (completed or forfeited, or lapsed past its deadline)?
+// Is every day in a terminal state (completed, excused or forfeited, or lapsed past its deadline)?
 export function isChallengeFullyResolved(
   windows: DayWindow[],
   storedStatuses: DayStatus[],
@@ -29,6 +34,6 @@ export function isChallengeFullyResolved(
 ): boolean {
   return windows.every((window, index) => {
     const status = currentDayStatus(storedStatuses[index] ?? 'locked', window, nowUtc)
-    return status === 'completed' || status === 'forfeited'
+    return status === 'completed' || status === 'excused' || status === 'forfeited'
   })
 }

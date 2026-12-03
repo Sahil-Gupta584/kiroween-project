@@ -16,6 +16,16 @@ pub const DEADLINE_GRACE_SECONDS: i64 = 7_200;
 // Day 1 starts today or tomorrow, so its deadline is never more than ~48h away.
 pub const MAX_DAY1_DEADLINE_AHEAD_SECONDS: i64 = 3 * SECONDS_PER_DAY;
 
+// Each day ends in exactly one of three states:
+//   completed - workout verified; the stake is claimable by the user
+//   excused   - sick day (from wearable vitals); the workout was optional and the stake is
+//               claimable by the user
+//   forfeited - neither, after the deadline; the stake went to the treasury
+// Sick days are capped so a challenge can't be excused away: one per started week, plus one.
+pub fn max_excused_days(total_days: u16) -> u16 {
+    1 + total_days / 7
+}
+
 // Stakes are SPL tokens (devnet USDC). Each challenge's stake sits in a vault token account
 // owned by the challenge PDA. The verifier pays every fee and rent deposit, so users need only
 // the token, not SOL; the rent goes back to whoever paid it when the challenge is closed.
@@ -90,6 +100,7 @@ pub mod habit_stakes_escrow {
         challenge.completed = [0; BITMAP_LEN];
         challenge.claimed = [0; BITMAP_LEN];
         challenge.forfeited = [0; BITMAP_LEN];
+        challenge.excused = [0; BITMAP_LEN];
         challenge.bump = ctx.bumps.challenge;
         challenge.vault_bump = ctx.bumps.vault;
         Ok(())
@@ -98,8 +109,7 @@ pub mod habit_stakes_escrow {
     pub fn record_completion(ctx: Context<RecordCompletion>, day: u16) -> Result<()> {
         let challenge = &mut ctx.accounts.challenge;
         let index = challenge.index_of(day)?;
-        require!(!bit(&challenge.completed, index), EscrowError::AlreadyCompleted);
-        require!(!bit(&challenge.forfeited, index), EscrowError::AlreadyForfeited);
+        challenge.require_unresolved(index)?;
 
         let now = Clock::get()?.unix_timestamp;
         let latest = challenge
@@ -112,11 +122,25 @@ pub mod habit_stakes_escrow {
         Ok(())
     }
 
+    // A sick day. Allowed after the deadline as long as the day isn't forfeited yet: the server
+    // checks wearable data on a schedule, and last night's vitals can arrive after the day ends.
+    pub fn excuse_day(ctx: Context<RecordCompletion>, day: u16) -> Result<()> {
+        let challenge = &mut ctx.accounts.challenge;
+        let index = challenge.index_of(day)?;
+        challenge.require_unresolved(index)?;
+        require!(
+            count_bits(&challenge.excused, challenge.total_days) < max_excused_days(challenge.total_days),
+            EscrowError::TooManyExcusedDays
+        );
+        set_bit(&mut challenge.excused, index);
+        Ok(())
+    }
+
     pub fn claim(ctx: Context<Claim>) -> Result<()> {
         let challenge = &mut ctx.accounts.challenge;
         let mut days: u64 = 0;
         for index in 0..challenge.total_days as usize {
-            if bit(&challenge.completed, index) && !bit(&challenge.claimed, index) {
+            if challenge.is_paid_to_user(index) && !bit(&challenge.claimed, index) {
                 set_bit(&mut challenge.claimed, index);
                 days += 1;
             }
@@ -150,8 +174,7 @@ pub mod habit_stakes_escrow {
     pub fn forfeit_day(ctx: Context<ForfeitDay>, day: u16) -> Result<()> {
         let challenge = &mut ctx.accounts.challenge;
         let index = challenge.index_of(day)?;
-        require!(!bit(&challenge.completed, index), EscrowError::AlreadyCompleted);
-        require!(!bit(&challenge.forfeited, index), EscrowError::AlreadyForfeited);
+        challenge.require_unresolved(index)?;
 
         let now = Clock::get()?.unix_timestamp;
         let earliest = challenge
@@ -185,7 +208,7 @@ pub mod habit_stakes_escrow {
     pub fn close_challenge(ctx: Context<CloseChallenge>) -> Result<()> {
         let challenge = &ctx.accounts.challenge;
         for index in 0..challenge.total_days as usize {
-            let paid_out = bit(&challenge.completed, index) && bit(&challenge.claimed, index);
+            let paid_out = challenge.is_paid_to_user(index) && bit(&challenge.claimed, index);
             require!(
                 paid_out || bit(&challenge.forfeited, index),
                 EscrowError::ChallengeNotFinished
@@ -233,11 +256,24 @@ pub struct Challenge {
     pub completed: [u8; BITMAP_LEN],
     pub claimed: [u8; BITMAP_LEN],
     pub forfeited: [u8; BITMAP_LEN],
+    pub excused: [u8; BITMAP_LEN],
     pub bump: u8,
     pub vault_bump: u8,
 }
 
 impl Challenge {
+    // Completed, excused and forfeited are mutually exclusive; each day settles once.
+    fn require_unresolved(&self, index: usize) -> Result<()> {
+        require!(!bit(&self.completed, index), EscrowError::AlreadyCompleted);
+        require!(!bit(&self.excused, index), EscrowError::AlreadyExcused);
+        require!(!bit(&self.forfeited, index), EscrowError::AlreadyForfeited);
+        Ok(())
+    }
+
+    fn is_paid_to_user(&self, index: usize) -> bool {
+        bit(&self.completed, index) || bit(&self.excused, index)
+    }
+
     fn index_of(&self, day: u16) -> Result<usize> {
         require!(day >= 1 && day <= self.total_days, EscrowError::InvalidDay);
         Ok((day - 1) as usize)
@@ -435,6 +471,11 @@ pub enum EscrowError {
     WrongRentPayer,
     #[msg("Arithmetic overflow")]
     Overflow,
+    // Appended so the codes above keep their numbers.
+    #[msg("Day is already excused as a sick day")]
+    AlreadyExcused,
+    #[msg("This challenge has no sick days left")]
+    TooManyExcusedDays,
 }
 
 fn deadline_for(day1_deadline: i64, day: u16) -> Option<i64> {
@@ -448,6 +489,10 @@ fn bit(bitmap: &[u8; BITMAP_LEN], index: usize) -> bool {
 
 fn set_bit(bitmap: &mut [u8; BITMAP_LEN], index: usize) {
     bitmap[index / 8] |= 1 << (index % 8);
+}
+
+fn count_bits(bitmap: &[u8; BITMAP_LEN], total_days: u16) -> u16 {
+    (0..total_days as usize).filter(|&index| bit(bitmap, index)).count() as u16
 }
 
 #[cfg(test)]
@@ -486,7 +531,26 @@ mod tests {
     #[test]
     fn account_sizes_match_the_typescript_codec() {
         // src/lib/escrow/codec.ts hard-codes these; a mismatch breaks decoding in the app.
-        assert_eq!(8 + Challenge::INIT_SPACE, 8 + 32 + 16 + 32 + 32 + 8 + 2 + 8 + BITMAP_LEN * 3 + 2);
+        assert_eq!(8 + Challenge::INIT_SPACE, 8 + 32 + 16 + 32 + 32 + 8 + 2 + 8 + BITMAP_LEN * 4 + 2);
         assert_eq!(8 + Config::INIT_SPACE, 8 + 32 * 4 + 1);
+    }
+
+    #[test]
+    fn sick_day_cap_matches_the_typescript_codec() {
+        // src/lib/escrow/codec.ts maxExcusedDays mirrors this.
+        assert_eq!(max_excused_days(1), 1);
+        assert_eq!(max_excused_days(7), 2);
+        assert_eq!(max_excused_days(30), 5);
+        assert_eq!(max_excused_days(365), 53);
+    }
+
+    #[test]
+    fn count_bits_only_counts_days_in_the_challenge() {
+        let mut bitmap = [0u8; BITMAP_LEN];
+        set_bit(&mut bitmap, 0);
+        set_bit(&mut bitmap, 2);
+        set_bit(&mut bitmap, 9);
+        assert_eq!(count_bits(&bitmap, 3), 2);
+        assert_eq!(count_bits(&bitmap, 10), 3);
     }
 }

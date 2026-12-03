@@ -23,6 +23,7 @@ import {
 } from './program'
 import {
   escrowConnection,
+  excuseDayOnChain,
   forfeitDaysOnChain,
   prepareDepositTransaction,
   prepareUserTransaction,
@@ -128,7 +129,10 @@ describe.skipIf(!enabled)('escrow program on devnet', () => {
       day1Deadline: new Date(Date.now() + 60 * 60 * 1000),
     })
     escrowAddress = prepared.escrowAddress
-    await submitDepositTransaction(signAsWallet(prepared.transactionBase64, user), prepared.messageHash)
+    await submitDepositTransaction(
+      signAsWallet(prepared.transactionBase64, user),
+      prepared.instructionsHash,
+    )
 
     const account = await readChallengeAccount(escrowAddress)
     expect(account).not.toBeNull()
@@ -167,6 +171,19 @@ describe.skipIf(!enabled)('escrow program on devnet', () => {
     await expectProgramError(forfeitDaysOnChain(escrowAddress, [2]), ESCROW_ERROR_CODES.DayStillOpen)
   }, 120_000)
 
+  it('excuses a sick day once, and refuses to excuse a completed day', async () => {
+    const first = await excuseDayOnChain(escrowAddress, 2)
+    expect(first.alreadyExcused).toBe(false)
+    const retry = await excuseDayOnChain(escrowAddress, 2)
+    expect(retry.alreadyExcused).toBe(true)
+    await expectProgramError(excuseDayOnChain(escrowAddress, 1), ESCROW_ERROR_CODES.AlreadyCompleted)
+    await expectProgramError(forfeitDaysOnChain(escrowAddress, [2]), ESCROW_ERROR_CODES.AlreadyExcused)
+
+    const account = await readChallengeAccount(escrowAddress)
+    expect(account!.excused).toEqual([false, true])
+    expect(summarizeEscrow(account!).claimableDays).toBe(2)
+  }, 120_000)
+
   it('rejects a claim signed for a different message than the server prepared', async () => {
     const prepared = await prepareUserTransaction('claim', user.publicKey.toBase58(), escrowAddress)
     const other = await prepareUserTransaction('claim', user.publicKey.toBase58(), escrowAddress)
@@ -175,13 +192,19 @@ describe.skipIf(!enabled)('escrow program on devnet', () => {
     ).rejects.toThrow()
   }, 60_000)
 
-  it('pays the completed day to the user on claim, with the verifier paying the fee', async () => {
+  it('pays the completed and the sick day to the user on claim, with the verifier paying the fee', async () => {
     const prepared = await prepareUserTransaction('claim', user.publicKey.toBase58(), escrowAddress)
     await submitUserTransaction(signAsWallet(prepared.transactionBase64, user), prepared.actionToken)
 
-    expect(await readTokenBalanceUnits(user.publicKey.toBase58())).toBe(STAKE_UNITS)
+    expect(await readTokenBalanceUnits(user.publicKey.toBase58())).toBe(STAKE_UNITS * TOTAL_DAYS)
     const account = await readChallengeAccount(escrowAddress)
-    expect(account!.claimed).toEqual([true, false])
-    expect(isFullyResolved(account!)).toBe(false)
+    expect(account!.claimed).toEqual([true, true])
+    expect(isFullyResolved(account!)).toBe(true)
+  }, 120_000)
+
+  it('closes the settled challenge and returns the rent to the verifier', async () => {
+    const prepared = await prepareUserTransaction('close', user.publicKey.toBase58(), escrowAddress)
+    await submitUserTransaction(signAsWallet(prepared.transactionBase64, user), prepared.actionToken)
+    expect(await readChallengeAccount(escrowAddress)).toBeNull()
   }, 120_000)
 })

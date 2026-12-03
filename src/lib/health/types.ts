@@ -1,0 +1,17 @@
+export type SleepNight = {
+  endDate: string // yyyy-MM-dd the user woke up, in UTC
+  startTime: string
+  endTime: string
+  minutesAsleep: number
+  minutesAwake: number
+  stages: Record<string, number> // minutes per stage: DEEP, LIGHT, REM, AWAKE
+}
+
+// Requested only from /dashboard/sleep, never at login: login asks for name and email only.
+export const GOOGLE_HEALTH_SCOPES = [
+  'https://www.googleapis.com/auth/googlehealth.sleep.readonly',
+  'https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly',
+] as const
+
+// Where the vitals came from. Sample data is a labeled demo fallback, never mixed with real data.
+export type HealthSource = 'google_health' | 'sample'

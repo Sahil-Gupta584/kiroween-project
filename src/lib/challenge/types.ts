@@ -7,7 +7,9 @@ export type CustomGesture = 'pinch' | 'fist' | 'open_hand'
 
 export type ChallengeStatus = 'pending_charge' | 'active' | 'settling' | 'settled'
 
-export type DayStatus = 'locked' | 'pending' | 'completed' | 'forfeited'
+// Terminal states are exclusive: completed (workout verified), excused (sick day from wearable
+// vitals; stake returned) and forfeited (neither; stake lost).
+export type DayStatus = 'locked' | 'pending' | 'completed' | 'excused' | 'forfeited'
 
 export type RoutineExercise = {
   exerciseType: ExerciseType

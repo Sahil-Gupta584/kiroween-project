@@ -12,6 +12,7 @@ import {
   instructionDiscriminator,
   isFullyResolved,
   lapsedUnresolvedDays,
+  maxExcusedDays,
   dollarsToUnits,
   summarizeEscrow,
   uuidToBytes,
@@ -31,6 +32,7 @@ function account(overrides: Partial<EscrowChallengeAccount> = {}): EscrowChallen
     completed: Array(totalDays).fill(false),
     claimed: Array(totalDays).fill(false),
     forfeited: Array(totalDays).fill(false),
+    excused: Array(totalDays).fill(false),
     bump: 254,
     vaultBump: 253,
     ...overrides,
@@ -111,6 +113,23 @@ describe('escrow ledger rules', () => {
   it('is closable only when every day is claimed or forfeited', () => {
     expect(isFullyResolved(account({ completed: [true, true, false], claimed: [true, false, false], forfeited: [false, false, true] }))).toBe(false)
     expect(isFullyResolved(account({ completed: [true, true, false], claimed: [true, true, false], forfeited: [false, false, true] }))).toBe(true)
+  })
+
+  it('pays sick (excused) days back like completed days, and never lists them as lapsed', () => {
+    const state = account({ completed: [true, false, false], excused: [false, true, false] })
+    expect(summarizeEscrow(state)).toMatchObject({ claimableDays: 2, excusedDays: 1 })
+    const afterAllDeadlines = 1_000_000n + BigInt(3 * SECONDS_PER_DAY + DEADLINE_GRACE_SECONDS)
+    expect(lapsedUnresolvedDays(state, afterAllDeadlines)).toEqual([3])
+  })
+
+  it('is closable once excused days are claimed too', () => {
+    const base = { completed: [true, false, false], excused: [false, true, false], forfeited: [false, false, true] }
+    expect(isFullyResolved(account({ ...base, claimed: [true, false, false] }))).toBe(false)
+    expect(isFullyResolved(account({ ...base, claimed: [true, true, false] }))).toBe(true)
+  })
+
+  it('caps sick days at one per started week plus one, like the program', () => {
+    expect([1, 7, 30, 365].map(maxExcusedDays)).toEqual([1, 2, 5, 53])
   })
 
   it('reads custom program error codes from RPC errors', () => {

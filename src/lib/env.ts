@@ -11,4 +11,8 @@ export const env = {
   SOLANA_PROGRAM_ID: process.env.SOLANA_PROGRAM_ID ?? '',
   SOLANA_VERIFIER_SECRET_KEY: process.env.SOLANA_VERIFIER_SECRET_KEY ?? '',
   DATABASE_URL: process.env.DATABASE_URL ?? '',
+  // Vercel sends it as `Authorization: Bearer <CRON_SECRET>` on every cron invocation.
+  CRON_SECRET: process.env.CRON_SECRET ?? '',
+  // Demo only: users without Google Health get labeled sample vitals (one sick day: today).
+  HEALTH_SAMPLE_DATA: process.env.HEALTH_SAMPLE_DATA === 'true',
 }

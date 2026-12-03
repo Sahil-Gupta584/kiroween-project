@@ -37,6 +37,17 @@ fi
 
 if solana program show "$PROGRAM_ID" --url "$RPC" >/dev/null 2>&1; then
   echo "--- program already deployed; upgrading"
+  # An upgrade fails if the new binary is larger than the program data account.
+  deployed=$(solana program show "$PROGRAM_ID" --url "$RPC" | awk '/Data Length/ {print $3}')
+  built=$(stat -c %s target/deploy/habit_stakes_escrow.so)
+  if [ -n "$deployed" ] && [ "$built" -gt "$deployed" ]; then
+    # The loader rejects extensions under 10,240 bytes; 20 KB leaves room for the next upgrade.
+    extra=$((built - deployed + 1024))
+    [ "$extra" -lt 20480 ] && extra=20480
+    echo "--- extending program data by $extra bytes"
+    solana program extend "$PROGRAM_ID" "$extra" -k "$DEPLOYER" --url "$RPC" 2>&1 | tail -1
+    sleep 2
+  fi
 fi
 echo "--- anchor deploy"
 anchor deploy --provider.cluster devnet --provider.wallet "$DEPLOYER" 2>&1 | tail -6 || exit 1

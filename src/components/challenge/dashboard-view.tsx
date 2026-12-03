@@ -81,6 +81,13 @@ export function DashboardView({
       ? `${EXERCISE_LABELS.custom_gesture} (${CUSTOM_GESTURE_LABELS[challenge.customGesture ?? 'pinch']})`
       : EXERCISE_LABELS[challenge.exerciseType]
   const hasOpenDay = days.some((day) => day.status === 'pending')
+  const nowMs = Date.now()
+  const todayIsSickDay = days.some(
+    (day) =>
+      day.status === 'excused' &&
+      Date.parse(day.windowStartUtc) <= nowMs &&
+      nowMs < Date.parse(day.windowEndUtc),
+  )
 
   const persistRoutine = async (next: RoutineExercise[]) => {
     try {
@@ -198,17 +205,24 @@ export function DashboardView({
 
         {challenge.status === 'active' && !hasOpenDay ? (
           <div className="mt-6">
-            <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 py-3.5 px-4 text-emerald-800 font-bold text-sm">
-              <CheckCircle2 className="size-5 text-emerald-600" />
-              <span>Today's Workout Complete · Next window opens at midnight</span>
-            </div>
+            {todayIsSickDay ? (
+              <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-violet-500/20 bg-violet-500/10 py-3.5 px-4 text-violet-800 font-bold text-sm">
+                <span aria-hidden="true">🤒</span>
+                <span>Sick day · Today's workout is optional and its stake is claimable</span>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-emerald-500/10 py-3.5 px-4 text-emerald-800 font-bold text-sm">
+                <CheckCircle2 className="size-5 text-emerald-600" />
+                <span>Today's Workout Complete · Next window opens at midnight</span>
+              </div>
+            )}
           </div>
         ) : null}
       </Card>
 
       {challenge.status === 'pending_charge' ? <PendingDepositCard onFunded={onRefresh} /> : null}
 
-      <MoneySummary totals={totals} challenge={challenge} escrow={escrow} />
+      <MoneySummary totals={totals} escrow={escrow} />
 
       {challenge.status === 'active' && escrow ? (
         <EscrowPanel escrow={escrow} walletAddress={challenge.walletAddress} onChanged={onRefresh} />

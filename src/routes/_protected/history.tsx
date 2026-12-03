@@ -58,7 +58,7 @@ function HistoryPage() {
           Every rep verified on camera. Every stake held in an on-chain escrow.
         </p>
       </header>
-      <MoneySummary totals={data.totals} challenge={data.challenge} escrow={data.escrow} />
+      <MoneySummary totals={data.totals} escrow={data.escrow} />
       <DayList days={data.days} />
     </div>
   )
