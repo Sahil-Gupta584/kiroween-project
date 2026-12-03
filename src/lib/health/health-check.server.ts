@@ -18,9 +18,11 @@ export const HEALTH_DATA_WAIT_MS = 48 * 60 * 60 * 1000
 
 type DayRow = typeof day.$inferSelect
 
+// HEALTH_SAMPLE_DATA wins over a connected account: a demo account can have Google Health
+// connected but no watch, and would otherwise show empty nights.
 export async function healthSourceFor(userId: string): Promise<HealthSource | null> {
-  if (await isGoogleHealthConnected(userId)) return 'google_health'
-  return env.HEALTH_SAMPLE_DATA ? 'sample' : null
+  if (env.HEALTH_SAMPLE_DATA) return 'sample'
+  return (await isGoogleHealthConnected(userId)) ? 'google_health' : null
 }
 
 export function localDateIn(timezone: string, at: Date): string {
