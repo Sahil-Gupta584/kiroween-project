@@ -24,11 +24,15 @@ approach), a Solana smart contract and timezone-exact calendar deadlines, stitch
 | Deposit       | your wallet + verifier | Moves `stake × days` USDC from your wallet into a program-owned vault           |
 | Complete day  | verifier (our server)  | Marks the day completed, only before its deadline                               |
 | Claim         | your wallet            | Pays every completed, unclaimed day back to you                                 |
+| Sick day      | verifier (our server)  | Marks the day excused: the workout is optional and the stake is claimable       |
 | Missed day    | anyone                 | After the deadline + 2 h grace, sends that day's stake to the treasury          |
 | Close         | your wallet + verifier | When every day is settled, closes the accounts; rent returns to whoever paid it |
 
-**What you trust:** the program can't see your camera, so our server's verifier key decides which
-days count as completed, after checking the workout. **What you don't have to trust:** the
+Each day ends in exactly one state: **completed**, **excused** (sick) or **forfeited**. Sick days
+are capped at one plus one per week of the challenge (2 for a 7-day challenge).
+
+**What you trust:** the program can't see your camera or your watch, so our server's verifier key
+decides which days count as completed or sick, after checking the workout or the vitals. **What you don't have to trust:** the
 program only ever pays a day's stake to you or to the treasury, each day settles once, and nothing
 can be forfeited before its deadline. Anyone can check every step on Solana Explorer.
 
@@ -39,6 +43,21 @@ leg raise, jumping jack, hand gesture) is a rep state machine with minimum rep d
 confidence thresholds and frame-continuity checks. The server then checks a signed session token,
 the day's window in your timezone, the rep total and a plausible session length before it
 records the day on-chain.
+
+## Sick days from your wearable
+
+Connect Google Health on `/dashboard/sleep` (a separate consent; sign-in only asks for name and
+email). A daily cron (`/api/cron/health-check`, see `vercel.json`) reads resting heart rate and
+nightly skin temperature from your Fitbit or Pixel Watch through the
+[Google Health API](https://developers.google.com/health), the successor to the Fitbit Web API.
+A day counts as sick when resting heart rate is at least 5 bpm above your 14-day median **and**
+skin temperature is at least 0.8 °C above your baseline. The server then excuses that day on-chain
+and the calendar marks it with the vitals that triggered it. The missed-day sweep waits up to
+48 hours for this check, so a sick day isn't forfeited first.
+
+Without a wearable, set `HEALTH_SAMPLE_DATA=true`: the app shows generated vitals labeled
+"Sample data", with Day 1 of the challenge as the sick day. Google Health doesn't let apps write
+heart rate or temperature, so sample data can't go through the real API.
 
 ## Try it
 
@@ -67,10 +86,14 @@ ESCROW_DEVNET=1 npx dotenv -e .env -- npx vitest run src/lib/escrow/devnet   # l
 
 ### Building and deploying the program (WSL / Linux)
 
+Devnet only accepts SBPF v3 programs (SIMD-0500), which needs Agave CLI 4.x or newer.
+
 ```bash
-bash solana/scripts/setup-devnet.sh     # Solana CLI, devnet config, deploy + verifier keys
-bash solana/scripts/build.sh            # cargo test, anchor build, anchor keys sync
-bash solana/scripts/deploy-devnet.sh [TREASURY_ADDRESS]
+bash solana/scripts/setup-devnet.sh        # Solana CLI, devnet config, deploy + verifier keys
+bash solana/scripts/upgrade-toolchain.sh   # Agave 4.x (SBPF v3 builds)
+bash solana/scripts/build-native.sh        # cargo test, anchor build --arch v3, keys sync
+bash solana/scripts/deploy-devnet.sh [TREASURY_ADDRESS]   # first deploy + config
+bash solana/scripts/upgrade-devnet.sh      # later upgrades
 ```
 
 The deploy script deploys the program, funds the verifier, creates the config account and writes
