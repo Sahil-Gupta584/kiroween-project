@@ -59,16 +59,16 @@ Without a wearable, set `HEALTH_SAMPLE_DATA=true`: the app shows generated vital
 "Sample data", with Day 1 of the challenge as the sick day. Google Health doesn't let apps write
 heart rate or temperature, so sample data can't go through the real API.
 
-## Food: calories eaten vs burned
+## Calories: eaten vs burned
 
-`/dashboard/food` logs meals three ways: a **photo** or a **description** ("2 rotis, dal and
+`/dashboard/calories` logs meals three ways: a **photo** or a **description** ("2 rotis, dal and
 rice"), which Gemini turns into foods with estimated calories and macros, or a **calorie number**
 typed directly. AI estimates are always shown as an editable list and only saved after review.
 Photos are shrunk in the browser, sent once for the estimate and never stored. Calories burned
 come from Google Health (`total-calories`), so the page shows eaten vs burned per day. Food is
 self-reported, so it never affects a stake.
 
-AI estimates use **your own Google AI Studio key**, added in Settings or right on the Food page.
+AI estimates use **your own Google AI Studio key**, added in Settings or right on the Calories page.
 The key is checked with Google before it's saved, stored encrypted (AES-256-GCM), and only its
 last 4 characters ever reach the browser. An operator can set `GEMINI_API_KEY` as a shared
 fallback, capped at 30 estimates per user per day.

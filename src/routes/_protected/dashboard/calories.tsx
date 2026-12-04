@@ -6,11 +6,11 @@ import type { FoodPageView } from '#/lib/server/food'
 import { MealLogger } from '#/components/food/meal-logger'
 import { MealsList, TodayCard, WeekChart } from '#/components/food/food-summary'
 
-export const Route = createFileRoute('/_protected/dashboard/food')({
-  component: FoodPage,
+export const Route = createFileRoute('/_protected/dashboard/calories')({
+  component: CaloriesPage,
 })
 
-function FoodPage() {
+function CaloriesPage() {
   const [view, setView] = useState<FoodPageView | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -39,14 +39,14 @@ function FoodPage() {
       >
         <ArrowLeft className="size-4" aria-hidden="true" /> Dashboard
       </Link>
-      <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0d1b2a]">Food</h1>
+      <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0d1b2a]">Calories</h1>
 
       {error ? (
         <p role="alert" className="field-error">
           {error}
         </p>
       ) : !view ? (
-        <p className="text-muted">Loading your food log…</p>
+        <p className="text-muted">Loading your calories…</p>
       ) : (
         <>
           <TodayCard view={view} />

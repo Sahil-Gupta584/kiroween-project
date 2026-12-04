@@ -17,7 +17,7 @@ import { Route as ProtectedRecordRouteImport } from './routes/_protected/record'
 import { Route as ProtectedSettingsRouteImport } from './routes/_protected/settings'
 import { Route as ProtectedSetupRouteImport } from './routes/_protected/setup'
 import { Route as ProtectedDashboardIndexRouteImport } from './routes/_protected/dashboard/index'
-import { Route as ProtectedDashboardFoodRouteImport } from './routes/_protected/dashboard/food'
+import { Route as ProtectedDashboardCaloriesRouteImport } from './routes/_protected/dashboard/calories'
 import { Route as ProtectedDashboardSleepRouteImport } from './routes/_protected/dashboard/sleep'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiCronHealthCheckRouteImport } from './routes/api/cron/health-check'
@@ -61,11 +61,12 @@ const ProtectedDashboardIndexRoute = ProtectedDashboardIndexRouteImport.update({
   path: '/dashboard/',
   getParentRoute: () => ProtectedRoute,
 } as any)
-const ProtectedDashboardFoodRoute = ProtectedDashboardFoodRouteImport.update({
-  id: '/dashboard/food',
-  path: '/dashboard/food',
-  getParentRoute: () => ProtectedRoute,
-} as any)
+const ProtectedDashboardCaloriesRoute =
+  ProtectedDashboardCaloriesRouteImport.update({
+    id: '/dashboard/calories',
+    path: '/dashboard/calories',
+    getParentRoute: () => ProtectedRoute,
+  } as any)
 const ProtectedDashboardSleepRoute = ProtectedDashboardSleepRouteImport.update({
   id: '/dashboard/sleep',
   path: '/dashboard/sleep',
@@ -89,7 +90,7 @@ export interface FileRoutesByFullPath {
   '/record': typeof ProtectedRecordRoute
   '/settings': typeof ProtectedSettingsRoute
   '/setup': typeof ProtectedSetupRoute
-  '/dashboard/food': typeof ProtectedDashboardFoodRoute
+  '/dashboard/calories': typeof ProtectedDashboardCaloriesRoute
   '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/health-check': typeof ApiCronHealthCheckRoute
@@ -102,7 +103,7 @@ export interface FileRoutesByTo {
   '/record': typeof ProtectedRecordRoute
   '/settings': typeof ProtectedSettingsRoute
   '/setup': typeof ProtectedSetupRoute
-  '/dashboard/food': typeof ProtectedDashboardFoodRoute
+  '/dashboard/calories': typeof ProtectedDashboardCaloriesRoute
   '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/health-check': typeof ApiCronHealthCheckRoute
@@ -117,7 +118,7 @@ export interface FileRoutesById {
   '/_protected/record': typeof ProtectedRecordRoute
   '/_protected/settings': typeof ProtectedSettingsRoute
   '/_protected/setup': typeof ProtectedSetupRoute
-  '/_protected/dashboard/food': typeof ProtectedDashboardFoodRoute
+  '/_protected/dashboard/calories': typeof ProtectedDashboardCaloriesRoute
   '/_protected/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/health-check': typeof ApiCronHealthCheckRoute
@@ -132,7 +133,7 @@ export interface FileRouteTypes {
     | '/record'
     | '/settings'
     | '/setup'
-    | '/dashboard/food'
+    | '/dashboard/calories'
     | '/dashboard/sleep'
     | '/api/auth/$'
     | '/api/cron/health-check'
@@ -145,7 +146,7 @@ export interface FileRouteTypes {
     | '/record'
     | '/settings'
     | '/setup'
-    | '/dashboard/food'
+    | '/dashboard/calories'
     | '/dashboard/sleep'
     | '/api/auth/$'
     | '/api/cron/health-check'
@@ -159,7 +160,7 @@ export interface FileRouteTypes {
     | '/_protected/record'
     | '/_protected/settings'
     | '/_protected/setup'
-    | '/_protected/dashboard/food'
+    | '/_protected/dashboard/calories'
     | '/_protected/dashboard/sleep'
     | '/api/auth/$'
     | '/api/cron/health-check'
@@ -232,11 +233,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedDashboardIndexRouteImport
       parentRoute: typeof ProtectedRoute
     }
-    '/_protected/dashboard/food': {
-      id: '/_protected/dashboard/food'
-      path: '/dashboard/food'
-      fullPath: '/dashboard/food'
-      preLoaderRoute: typeof ProtectedDashboardFoodRouteImport
+    '/_protected/dashboard/calories': {
+      id: '/_protected/dashboard/calories'
+      path: '/dashboard/calories'
+      fullPath: '/dashboard/calories'
+      preLoaderRoute: typeof ProtectedDashboardCaloriesRouteImport
       parentRoute: typeof ProtectedRoute
     }
     '/_protected/dashboard/sleep': {
@@ -268,7 +269,7 @@ interface ProtectedRouteChildren {
   ProtectedRecordRoute: typeof ProtectedRecordRoute
   ProtectedSettingsRoute: typeof ProtectedSettingsRoute
   ProtectedSetupRoute: typeof ProtectedSetupRoute
-  ProtectedDashboardFoodRoute: typeof ProtectedDashboardFoodRoute
+  ProtectedDashboardCaloriesRoute: typeof ProtectedDashboardCaloriesRoute
   ProtectedDashboardSleepRoute: typeof ProtectedDashboardSleepRoute
   ProtectedDashboardIndexRoute: typeof ProtectedDashboardIndexRoute
 }
@@ -278,7 +279,7 @@ const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedRecordRoute: ProtectedRecordRoute,
   ProtectedSettingsRoute: ProtectedSettingsRoute,
   ProtectedSetupRoute: ProtectedSetupRoute,
-  ProtectedDashboardFoodRoute: ProtectedDashboardFoodRoute,
+  ProtectedDashboardCaloriesRoute: ProtectedDashboardCaloriesRoute,
   ProtectedDashboardSleepRoute: ProtectedDashboardSleepRoute,
   ProtectedDashboardIndexRoute: ProtectedDashboardIndexRoute,
 }

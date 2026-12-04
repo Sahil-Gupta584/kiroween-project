@@ -17,7 +17,7 @@ type ProfileUser = { name?: string | null; email?: string | null; image?: string
 // The header nav. Hidden on small screens, where the profile menu lists the same items.
 export const APP_NAV = [
   { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
-  { label: 'Food', to: '/dashboard/food', icon: Utensils },
+  { label: 'Calories', to: '/dashboard/calories', icon: Utensils },
   { label: 'Sleep', to: '/dashboard/sleep', icon: Moon },
 ] as const
 

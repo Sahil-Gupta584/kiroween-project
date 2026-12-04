@@ -25,7 +25,7 @@ function BurnedNotice({ view }: { view: FoodPageView }) {
     setConnecting(true)
     setError(null)
     try {
-      const { error: err } = await connectGoogleHealth('/dashboard/food')
+      const { error: err } = await connectGoogleHealth('/dashboard/calories')
       if (err) {
         console.error('[food] Google Health reconnect failed:', err)
         setError(err.message ?? 'Google did not grant the activity permission. Try again.')
