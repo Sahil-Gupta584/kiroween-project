@@ -1,4 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
+import { Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import { z } from 'zod'
@@ -13,6 +14,7 @@ import {
 } from '#/lib/food/meal'
 import type { ImageMimeType, MealItem, MealType } from '#/lib/food/meal'
 import { estimateMeal, saveMeal } from '#/lib/server/food'
+import { GeminiKeyCard } from '#/components/ai/gemini-key-card'
 import { Button } from '#/components/ui/button'
 import { Card } from '#/components/ui/card'
 import { Input } from '#/components/ui/input'
@@ -366,8 +368,17 @@ function ManualCaloriesForm({ onSaved }: { onSaved: () => void }) {
 
 type Review = { source: 'photo' | 'text'; items: MealItem[]; key: number }
 
-export function MealLogger({ aiAvailable, onSaved }: { aiAvailable: boolean; onSaved: () => void }) {
-  const [tab, setTab] = useState<Tab>(aiAvailable ? 'text' : 'manual')
+export function MealLogger({
+  aiKeySource,
+  onSaved,
+  onKeyChanged,
+}: {
+  aiKeySource: 'user' | 'server' | null
+  onSaved: () => void
+  onKeyChanged: () => void
+}) {
+  const aiAvailable = aiKeySource !== null
+  const [tab, setTab] = useState<Tab>('text')
   const [description, setDescription] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
   const [estimating, setEstimating] = useState(false)
@@ -446,6 +457,21 @@ export function MealLogger({ aiAvailable, onSaved }: { aiAvailable: boolean; onS
 
       {tab === 'manual' ? (
         <ManualCaloriesForm onSaved={onSaved} />
+      ) : !aiAvailable ? (
+        <div className="space-y-3">
+          <GeminiKeyCard compact onChange={onKeyChanged} />
+          <p className="text-xs text-[#5a6678]">
+            No key yet? Use the{' '}
+            <button
+              type="button"
+              onClick={() => selectTab('manual')}
+              className="font-bold text-[#2b66f2] underline"
+            >
+              Calories
+            </button>{' '}
+            tab to log a number now.
+          </p>
+        </div>
       ) : review ? (
         <ReviewForm
           key={review.key}
@@ -459,10 +485,13 @@ export function MealLogger({ aiAvailable, onSaved }: { aiAvailable: boolean; onS
         />
       ) : (
         <div className="space-y-3">
-          {!aiAvailable ? (
-            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
-              AI estimates aren’t set up on this server (no GEMINI_API_KEY). Use Calories to enter a
-              number.
+          {aiKeySource === 'server' ? (
+            <p className="text-xs text-[#5a6678]">
+              Using the app’s shared AI key (30 estimates a day).{' '}
+              <Link to="/settings" className="font-bold text-[#2b66f2] underline">
+                Add your own key
+              </Link>{' '}
+              for no limit.
             </p>
           ) : null}
           {tab === 'photo' ? (
@@ -500,11 +529,7 @@ export function MealLogger({ aiAvailable, onSaved }: { aiAvailable: boolean; onS
           <div className="flex justify-end">
             <Button
               variant="primary"
-              disabled={
-                !aiAvailable ||
-                estimating ||
-                (tab === 'photo' ? !photo : description.trim().length < 2)
-              }
+              disabled={estimating || (tab === 'photo' ? !photo : description.trim().length < 2)}
               aria-busy={estimating}
               onClick={() => void estimate()}
             >

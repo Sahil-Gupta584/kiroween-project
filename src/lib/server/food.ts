@@ -23,7 +23,8 @@ export type FoodPageView = {
     | 'needs-activity-permission'
     | 'error'
   burnedError: string | null
-  aiAvailable: boolean
+  // Which Gemini key meal estimates would use; null means Photo and Describe need a key first.
+  aiKeySource: 'user' | 'server' | null
 }
 
 const timezoneSchema = z.string().min(1).max(64).refine(isValidTimeZone, 'Invalid timezone.')

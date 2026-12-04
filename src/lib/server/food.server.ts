@@ -1,7 +1,7 @@
 import { and, asc, count, eq, gte } from 'drizzle-orm'
 import { db, meal, mealEstimate } from '#/db.server'
 import { ensureSession } from '#/lib/auth.functions'
-import { env } from '#/lib/env'
+import { resolveGeminiKey } from '#/lib/ai/gemini-key.server'
 import { MealEstimateError, estimateMealWithGemini } from '#/lib/food/gemini.server'
 import type { MealEstimateInput } from '#/lib/food/gemini.server'
 import { mealTotals } from '#/lib/food/meal'
@@ -86,32 +86,40 @@ export async function getFoodPageImpl(timezone: string): Promise<FoodPageView> {
     })),
     burnedStatus,
     burnedError,
-    aiAvailable: Boolean(env.GEMINI_API_KEY),
+    aiKeySource: (await resolveGeminiKey(userId))?.source ?? null,
   }
 }
 
 export async function estimateMealImpl(input: MealEstimateInput) {
   const session = await ensureSession()
   const userId = session.user.id
-  const [{ used }] = await db
-    .select({ used: count() })
-    .from(mealEstimate)
-    .where(
-      and(
-        eq(mealEstimate.userId, userId),
-        gte(mealEstimate.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
-      ),
-    )
-  if (used >= MAX_ESTIMATES_PER_DAY) {
-    throw new Error(
-      `You've used all ${MAX_ESTIMATES_PER_DAY} AI estimates for the last 24 hours. Enter calories directly.`,
-    )
+  const key = await resolveGeminiKey(userId)
+  if (!key) {
+    throw new Error('Add your Google AI Studio key first: open Settings, or use the form on this tab.')
+  }
+
+  // The daily cap protects the operator's shared key; a user's own key is their own quota.
+  if (key.source === 'server') {
+    const [{ used }] = await db
+      .select({ used: count() })
+      .from(mealEstimate)
+      .where(
+        and(
+          eq(mealEstimate.userId, userId),
+          gte(mealEstimate.createdAt, new Date(Date.now() - 24 * 60 * 60 * 1000)),
+        ),
+      )
+    if (used >= MAX_ESTIMATES_PER_DAY) {
+      throw new Error(
+        `You've used all ${MAX_ESTIMATES_PER_DAY} shared AI estimates for the last 24 hours. Add your own key in Settings, or enter calories directly.`,
+      )
+    }
   }
   // Counted before the call: a failed estimate still cost an API request.
   await db.insert(mealEstimate).values({ userId, kind: input.kind })
 
   try {
-    return { items: await estimateMealWithGemini(input) }
+    return { items: await estimateMealWithGemini(input, key.apiKey) }
   } catch (error) {
     if (error instanceof MealEstimateError) throw new Error(error.message)
     console.error('[food] meal estimate failed:', error)

@@ -1,17 +1,30 @@
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronDown, History, LayoutDashboard, LogOut, Moon, Utensils } from 'lucide-react'
+import {
+  ChevronDown,
+  History,
+  LayoutDashboard,
+  LogOut,
+  Moon,
+  Settings,
+  Utensils,
+} from 'lucide-react'
 import { signOut } from '#/lib/auth-client'
 import { cn } from '#/lib/utils'
 
 type ProfileUser = { name?: string | null; email?: string | null; image?: string | null }
 
-// Same items as the header nav, which is hidden on small screens.
+// The header nav. Hidden on small screens, where the profile menu lists the same items.
 export const APP_NAV = [
   { label: 'Dashboard', to: '/dashboard', icon: LayoutDashboard },
   { label: 'Food', to: '/dashboard/food', icon: Utensils },
   { label: 'Sleep', to: '/dashboard/sleep', icon: Moon },
+] as const
+
+// Always in the profile menu, on every screen size.
+const ACCOUNT_LINKS = [
   { label: 'History', to: '/history', icon: History },
+  { label: 'Settings', to: '/settings', icon: Settings },
 ] as const
 
 function initialsOf(user: ProfileUser): string {
@@ -171,6 +184,15 @@ export function ProfileMenu({ user }: { user: ProfileUser }) {
           {/* The header nav is hidden below sm, so the menu carries it there. */}
           <div className="my-1 border-t border-[#0d1b2a0d] pt-1 sm:hidden">
             {APP_NAV.map(({ label, to, icon: Icon }) => (
+              <Link key={to} to={to} role="menuitem" className={itemClass} onClick={() => close(false)}>
+                <Icon className="size-4 text-[#5a6678]" aria-hidden="true" />
+                {label}
+              </Link>
+            ))}
+          </div>
+
+          <div className="my-1 border-t border-[#0d1b2a0d] pt-1">
+            {ACCOUNT_LINKS.map(({ label, to, icon: Icon }) => (
               <Link key={to} to={to} role="menuitem" className={itemClass} onClick={() => close(false)}>
                 <Icon className="size-4 text-[#5a6678]" aria-hidden="true" />
                 {label}

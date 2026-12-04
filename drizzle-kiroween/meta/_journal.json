@@ -29,6 +29,13 @@
       "when": 1796333441226,
       "tag": "0003_flaky_ego",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796385365078,
+      "tag": "0004_rare_hellfire_club",
+      "breakpoints": true
     }
   ]
 }

@@ -50,7 +50,11 @@ function FoodPage() {
       ) : (
         <>
           <TodayCard view={view} />
-          <MealLogger aiAvailable={view.aiAvailable} onSaved={() => void load()} />
+          <MealLogger
+            aiKeySource={view.aiKeySource}
+            onSaved={() => void load()}
+            onKeyChanged={() => void load()}
+          />
           <MealsList view={view} onChanged={() => void load()} />
           <WeekChart view={view} />
         </>

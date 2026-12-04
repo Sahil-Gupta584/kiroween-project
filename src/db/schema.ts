@@ -262,6 +262,24 @@ export const workoutVerification = appSchema.table(
   (t) => [uniqueIndex('workout_verification_challenge_day_unique').on(t.challengeId, t.dayNumber)],
 )
 
+// ── User-provided AI keys ──
+// Each user's own Google AI Studio (Gemini) key for meal estimates. Stored sealed with
+// lib/crypto/secret-box; only the last 4 characters are ever sent to the browser.
+
+export const userAiKey = appSchema.table('user_ai_key', {
+  userId: text('userId')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  sealedKey: text('sealedKey').notNull(),
+  last4: text('last4').notNull(),
+  verifiedAt: timestampTz('verifiedAt').notNull(),
+  createdAt: timestampTz('createdAt').notNull().defaultNow(),
+  updatedAt: timestampTz('updatedAt')
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+})
+
 // ── Food log ──
 // Calories eaten, for the eaten-vs-burned view. Informational only: food is self-reported, so
 // it never affects a stake. Photos are never stored, only the items the user confirmed.

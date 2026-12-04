@@ -66,7 +66,12 @@ rice"), which Gemini turns into foods with estimated calories and macros, or a *
 typed directly. AI estimates are always shown as an editable list and only saved after review.
 Photos are shrunk in the browser, sent once for the estimate and never stored. Calories burned
 come from Google Health (`total-calories`), so the page shows eaten vs burned per day. Food is
-self-reported, so it never affects a stake. Each account gets 30 AI estimates per 24 hours.
+self-reported, so it never affects a stake.
+
+AI estimates use **your own Google AI Studio key**, added in Settings or right on the Food page.
+The key is checked with Google before it's saved, stored encrypted (AES-256-GCM), and only its
+last 4 characters ever reach the browser. An operator can set `GEMINI_API_KEY` as a shared
+fallback, capped at 30 estimates per user per day.
 
 ## Try it
 

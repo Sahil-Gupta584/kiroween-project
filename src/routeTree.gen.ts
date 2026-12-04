@@ -14,6 +14,7 @@ import { Route as ProtectedRouteImport } from './routes/_protected'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ProtectedHistoryRouteImport } from './routes/_protected/history'
 import { Route as ProtectedRecordRouteImport } from './routes/_protected/record'
+import { Route as ProtectedSettingsRouteImport } from './routes/_protected/settings'
 import { Route as ProtectedSetupRouteImport } from './routes/_protected/setup'
 import { Route as ProtectedDashboardIndexRouteImport } from './routes/_protected/dashboard/index'
 import { Route as ProtectedDashboardFoodRouteImport } from './routes/_protected/dashboard/food'
@@ -43,6 +44,11 @@ const ProtectedHistoryRoute = ProtectedHistoryRouteImport.update({
 const ProtectedRecordRoute = ProtectedRecordRouteImport.update({
   id: '/record',
   path: '/record',
+  getParentRoute: () => ProtectedRoute,
+} as any)
+const ProtectedSettingsRoute = ProtectedSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => ProtectedRoute,
 } as any)
 const ProtectedSetupRoute = ProtectedSetupRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/history': typeof ProtectedHistoryRoute
   '/record': typeof ProtectedRecordRoute
+  '/settings': typeof ProtectedSettingsRoute
   '/setup': typeof ProtectedSetupRoute
   '/dashboard/food': typeof ProtectedDashboardFoodRoute
   '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/history': typeof ProtectedHistoryRoute
   '/record': typeof ProtectedRecordRoute
+  '/settings': typeof ProtectedSettingsRoute
   '/setup': typeof ProtectedSetupRoute
   '/dashboard/food': typeof ProtectedDashboardFoodRoute
   '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
@@ -107,6 +115,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/_protected/history': typeof ProtectedHistoryRoute
   '/_protected/record': typeof ProtectedRecordRoute
+  '/_protected/settings': typeof ProtectedSettingsRoute
   '/_protected/setup': typeof ProtectedSetupRoute
   '/_protected/dashboard/food': typeof ProtectedDashboardFoodRoute
   '/_protected/dashboard/sleep': typeof ProtectedDashboardSleepRoute
@@ -121,6 +130,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/history'
     | '/record'
+    | '/settings'
     | '/setup'
     | '/dashboard/food'
     | '/dashboard/sleep'
@@ -133,6 +143,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/history'
     | '/record'
+    | '/settings'
     | '/setup'
     | '/dashboard/food'
     | '/dashboard/sleep'
@@ -146,6 +157,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/_protected/history'
     | '/_protected/record'
+    | '/_protected/settings'
     | '/_protected/setup'
     | '/_protected/dashboard/food'
     | '/_protected/dashboard/sleep'
@@ -199,6 +211,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedRecordRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/settings': {
+      id: '/_protected/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof ProtectedSettingsRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
     '/_protected/setup': {
       id: '/_protected/setup'
       path: '/setup'
@@ -247,6 +266,7 @@ declare module '@tanstack/react-router' {
 interface ProtectedRouteChildren {
   ProtectedHistoryRoute: typeof ProtectedHistoryRoute
   ProtectedRecordRoute: typeof ProtectedRecordRoute
+  ProtectedSettingsRoute: typeof ProtectedSettingsRoute
   ProtectedSetupRoute: typeof ProtectedSetupRoute
   ProtectedDashboardFoodRoute: typeof ProtectedDashboardFoodRoute
   ProtectedDashboardSleepRoute: typeof ProtectedDashboardSleepRoute
@@ -256,6 +276,7 @@ interface ProtectedRouteChildren {
 const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedHistoryRoute: ProtectedHistoryRoute,
   ProtectedRecordRoute: ProtectedRecordRoute,
+  ProtectedSettingsRoute: ProtectedSettingsRoute,
   ProtectedSetupRoute: ProtectedSetupRoute,
   ProtectedDashboardFoodRoute: ProtectedDashboardFoodRoute,
   ProtectedDashboardSleepRoute: ProtectedDashboardSleepRoute,

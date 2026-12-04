@@ -1,4 +1,6 @@
 import { env } from '#/lib/env'
+// Only GEMINI_MODEL comes from env here; the API key is passed in (the user's own, or the
+// operator's shared fallback, see lib/ai/gemini-key.server).
 import { aiEstimateSchema, itemsFromAiEstimate } from './meal'
 import type { ImageMimeType, MealItem } from './meal'
 
@@ -75,12 +77,10 @@ function outputTextOf(body: unknown): string | null {
   return texts.length > 0 ? texts.join('') : null
 }
 
-export async function estimateMealWithGemini(input: MealEstimateInput): Promise<MealItem[]> {
-  if (!env.GEMINI_API_KEY) {
-    throw new MealEstimateError(
-      'AI estimates are not configured (GEMINI_API_KEY is missing). Enter calories directly instead.',
-    )
-  }
+export async function estimateMealWithGemini(
+  input: MealEstimateInput,
+  apiKey: string,
+): Promise<MealItem[]> {
 
   const content: Array<Record<string, string>> = [{ type: 'text', text: INSTRUCTIONS }]
   if (input.kind === 'photo') {
@@ -97,7 +97,7 @@ export async function estimateMealWithGemini(input: MealEstimateInput): Promise<
     response = await fetch(ENDPOINT, {
       method: 'POST',
       headers: {
-        'x-goog-api-key': env.GEMINI_API_KEY,
+        'x-goog-api-key': apiKey,
         'Content-Type': 'application/json',
         'Api-Revision': API_REVISION,
       },
@@ -118,8 +118,10 @@ export async function estimateMealWithGemini(input: MealEstimateInput): Promise<
     console.error(`[food] Gemini returned ${response.status}:`, text.slice(0, 500))
     throw new MealEstimateError(
       response.status === 429
-        ? 'The AI estimate is busy (rate limited). Wait a minute or enter calories directly.'
-        : `The AI estimate failed (${response.status}). Enter calories directly or try again.`,
+        ? 'Your Gemini key is rate limited or out of free quota. Wait a minute or enter calories directly.'
+        : response.status === 400 || response.status === 401 || response.status === 403
+          ? 'Google rejected the Gemini key. Check it in Settings, then try again.'
+          : `The AI estimate failed (${response.status}). Enter calories directly or try again.`,
     )
   }
 
