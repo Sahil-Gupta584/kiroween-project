@@ -59,6 +59,15 @@ Without a wearable, set `HEALTH_SAMPLE_DATA=true`: the app shows generated vital
 "Sample data", with Day 1 of the challenge as the sick day. Google Health doesn't let apps write
 heart rate or temperature, so sample data can't go through the real API.
 
+## Food: calories eaten vs burned
+
+`/dashboard/food` logs meals three ways: a **photo** or a **description** ("2 rotis, dal and
+rice"), which Gemini turns into foods with estimated calories and macros, or a **calorie number**
+typed directly. AI estimates are always shown as an editable list and only saved after review.
+Photos are shrunk in the browser, sent once for the estimate and never stored. Calories burned
+come from Google Health (`total-calories`), so the page shows eaten vs burned per day. Food is
+self-reported, so it never affects a stake. Each account gets 30 AI estimates per 24 hours.
+
 ## Try it
 
 1. Install [Phantom](https://phantom.com/download) and switch it to devnet (Settings → Developer

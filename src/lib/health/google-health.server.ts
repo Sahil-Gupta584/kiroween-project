@@ -2,7 +2,7 @@ import { and, eq } from 'drizzle-orm'
 import { account, db } from '#/db.server'
 import { auth } from '#/lib/auth.server'
 import type { DailyVitals } from './illness'
-import { GOOGLE_HEALTH_SCOPES } from './types'
+import { GOOGLE_HEALTH_ACTIVITY_SCOPE, GOOGLE_HEALTH_CORE_SCOPES } from './types'
 import type { SleepNight } from './types'
 
 // Server-only client for the Google Health API (the successor to the Fitbit Web API).
@@ -25,10 +25,18 @@ async function googleAccount(userId: string) {
   })
 }
 
-export async function isGoogleHealthConnected(userId: string): Promise<boolean> {
+async function grantedScopes(userId: string): Promise<Set<string>> {
   const row = await googleAccount(userId)
-  const granted = new Set((row?.scope ?? '').split(/[\s,]+/))
-  return GOOGLE_HEALTH_SCOPES.every((scope) => granted.has(scope))
+  return new Set((row?.scope ?? '').split(/[\s,]+/))
+}
+
+export async function isGoogleHealthConnected(userId: string): Promise<boolean> {
+  const granted = await grantedScopes(userId)
+  return GOOGLE_HEALTH_CORE_SCOPES.every((scope) => granted.has(scope))
+}
+
+export async function hasActivityAccess(userId: string): Promise<boolean> {
+  return (await grantedScopes(userId)).has(GOOGLE_HEALTH_ACTIVITY_SCOPE)
 }
 
 // Refreshes the token when needed. Called without a session (from the cron), which Better Auth
@@ -171,6 +179,62 @@ export async function fetchDailyVitals(
     if (value) entry(isoDate(value.date)).breathsPerMinute = value.breathsPerMinute
   }
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1))
+}
+
+function civilDate(date: string) {
+  const [year, month, day] = date.split('-').map(Number)
+  return { date: { year, month, day } }
+}
+
+// Total calories burned (basal + active) per local day for [fromDate, toDate), at most 14 days
+// per request. total-calories only supports rollups, not list.
+// https://developers.google.com/health/reference/rest/v4/users.dataTypes.dataPoints/dailyRollUp
+export async function fetchCaloriesBurned(
+  userId: string,
+  fromDate: string,
+  toDate: string,
+): Promise<Map<string, number>> {
+  const response = await fetch(`${API}/dataTypes/total-calories/dataPoints:dailyRollUp`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${await accessToken(userId)}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      range: { start: civilDate(fromDate), end: civilDate(toDate) },
+      windowSizeDays: 1,
+      pageSize: 14,
+    }),
+  })
+  if (!response.ok) {
+    const text = await response.text()
+    if (response.status === 400 && text.includes('ACCOUNT_NOT_LINKED')) {
+      throw new GoogleHealthError(
+        'Your Google account is not linked to Google Health yet. Sign in to the Google Health ' +
+          'mobile app with this Google account once, then try again.',
+        'account-not-linked',
+      )
+    }
+    throw new GoogleHealthError(
+      `Google Health total-calories request failed (${response.status}): ${text.slice(0, 300)}`,
+      'api-error',
+    )
+  }
+  const body = (await response.json()) as {
+    rollupDataPoints?: Array<{
+      civilStartTime?: { date?: ApiDate }
+      totalCalories?: Record<string, unknown>
+    }>
+  }
+  const burned = new Map<string, number>()
+  for (const point of body.rollupDataPoints ?? []) {
+    const date = point.civilStartTime?.date
+    // Rollup fields are named {field}_{aggregation}; for total-calories that is kcalSum.
+    const kcal = point.totalCalories?.kcalSum
+    if (date && typeof kcal === 'number') burned.set(isoDate(date), Math.round(kcal))
+  }
+  return burned
 }
 
 export async function fetchSleepNights(userId: string, sinceUtc: Date): Promise<SleepNight[]> {

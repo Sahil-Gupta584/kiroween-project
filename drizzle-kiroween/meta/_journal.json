@@ -22,6 +22,13 @@
       "when": 1796200000000,
       "tag": "0002_sick_days",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796333441226,
+      "tag": "0003_flaky_ego",
+      "breakpoints": true
     }
   ]
 }

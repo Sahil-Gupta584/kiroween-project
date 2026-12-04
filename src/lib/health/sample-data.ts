@@ -35,6 +35,11 @@ export function sampleDailyVitals(fromDate: string, toDate: string, sickDate: st
   return days
 }
 
+// Total calories burned per day (basal + active), about 2,000–2,300 kcal.
+export function sampleCaloriesBurned(dates: string[]): Map<string, number> {
+  return new Map(dates.map((date) => [date, Math.round(2_150 + wobble(`${date}k`, 160))]))
+}
+
 export function sampleSleepNights(endDate: string, nights: number, sickDate: string): SleepNight[] {
   return Array.from({ length: nights }, (_, index) => {
     const date = addDays(endDate, -index)

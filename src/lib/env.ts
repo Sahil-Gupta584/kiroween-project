@@ -15,4 +15,8 @@ export const env = {
   CRON_SECRET: process.env.CRON_SECRET ?? '',
   // Demo only: users without Google Health get labeled sample vitals (one sick day: today).
   HEALTH_SAMPLE_DATA: process.env.HEALTH_SAMPLE_DATA === 'true',
+  // Meal calorie estimates (photo or text). Server-only.
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY ?? '',
+  // Google renames Flash models often; override without a code change.
+  GEMINI_MODEL: process.env.GEMINI_MODEL ?? 'gemini-3.8-flash',
 }

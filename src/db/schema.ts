@@ -262,6 +262,60 @@ export const workoutVerification = appSchema.table(
   (t) => [uniqueIndex('workout_verification_challenge_day_unique').on(t.challengeId, t.dayNumber)],
 )
 
+// ── Food log ──
+// Calories eaten, for the eaten-vs-burned view. Informational only: food is self-reported, so
+// it never affects a stake. Photos are never stored, only the items the user confirmed.
+
+export const mealTypeEnum = appSchema.enum('MealType', ['breakfast', 'lunch', 'dinner', 'snack'])
+
+// photo/text: estimated by the AI and reviewed by the user; manual: typed calories.
+export const mealSourceEnum = appSchema.enum('MealSource', ['photo', 'text', 'manual'])
+
+export type MealItemRecord = {
+  name: string
+  portion: string | null
+  kcal: number
+  proteinG: number | null
+  carbsG: number | null
+  fatG: number | null
+}
+
+export const meal = appSchema.table(
+  'meal',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text('userId')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    localDate: text('localDate').notNull(), // yyyy-MM-dd in the user's timezone
+    mealType: mealTypeEnum('mealType').notNull(),
+    source: mealSourceEnum('source').notNull(),
+    // Totals are derived from the items, not stored.
+    items: jsonb('items').$type<MealItemRecord[]>().notNull(),
+    eatenAt: timestampTz('eatenAt').notNull().defaultNow(),
+    createdAt: timestampTz('createdAt').notNull().defaultNow(),
+  },
+  (t) => [index('meal_user_date_idx').on(t.userId, t.localDate)],
+)
+
+// One row per AI estimate request, for the per-user daily limit (each call costs money).
+export const mealEstimate = appSchema.table(
+  'meal_estimate',
+  {
+    id: text('id')
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text('userId')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    kind: mealSourceEnum('kind').notNull(),
+    createdAt: timestampTz('createdAt').notNull().defaultNow(),
+  },
+  (t) => [index('meal_estimate_user_created_idx').on(t.userId, t.createdAt)],
+)
+
 // relations - keeps drizzle query includes unified
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),

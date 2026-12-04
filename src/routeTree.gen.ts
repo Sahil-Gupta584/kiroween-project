@@ -16,6 +16,7 @@ import { Route as ProtectedHistoryRouteImport } from './routes/_protected/histor
 import { Route as ProtectedRecordRouteImport } from './routes/_protected/record'
 import { Route as ProtectedSetupRouteImport } from './routes/_protected/setup'
 import { Route as ProtectedDashboardIndexRouteImport } from './routes/_protected/dashboard/index'
+import { Route as ProtectedDashboardFoodRouteImport } from './routes/_protected/dashboard/food'
 import { Route as ProtectedDashboardSleepRouteImport } from './routes/_protected/dashboard/sleep'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiCronHealthCheckRouteImport } from './routes/api/cron/health-check'
@@ -54,6 +55,11 @@ const ProtectedDashboardIndexRoute = ProtectedDashboardIndexRouteImport.update({
   path: '/dashboard/',
   getParentRoute: () => ProtectedRoute,
 } as any)
+const ProtectedDashboardFoodRoute = ProtectedDashboardFoodRouteImport.update({
+  id: '/dashboard/food',
+  path: '/dashboard/food',
+  getParentRoute: () => ProtectedRoute,
+} as any)
 const ProtectedDashboardSleepRoute = ProtectedDashboardSleepRouteImport.update({
   id: '/dashboard/sleep',
   path: '/dashboard/sleep',
@@ -76,6 +82,7 @@ export interface FileRoutesByFullPath {
   '/history': typeof ProtectedHistoryRoute
   '/record': typeof ProtectedRecordRoute
   '/setup': typeof ProtectedSetupRoute
+  '/dashboard/food': typeof ProtectedDashboardFoodRoute
   '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/health-check': typeof ApiCronHealthCheckRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/history': typeof ProtectedHistoryRoute
   '/record': typeof ProtectedRecordRoute
   '/setup': typeof ProtectedSetupRoute
+  '/dashboard/food': typeof ProtectedDashboardFoodRoute
   '/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/health-check': typeof ApiCronHealthCheckRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/_protected/history': typeof ProtectedHistoryRoute
   '/_protected/record': typeof ProtectedRecordRoute
   '/_protected/setup': typeof ProtectedSetupRoute
+  '/_protected/dashboard/food': typeof ProtectedDashboardFoodRoute
   '/_protected/dashboard/sleep': typeof ProtectedDashboardSleepRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/cron/health-check': typeof ApiCronHealthCheckRoute
@@ -113,6 +122,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/record'
     | '/setup'
+    | '/dashboard/food'
     | '/dashboard/sleep'
     | '/api/auth/$'
     | '/api/cron/health-check'
@@ -124,6 +134,7 @@ export interface FileRouteTypes {
     | '/history'
     | '/record'
     | '/setup'
+    | '/dashboard/food'
     | '/dashboard/sleep'
     | '/api/auth/$'
     | '/api/cron/health-check'
@@ -136,6 +147,7 @@ export interface FileRouteTypes {
     | '/_protected/history'
     | '/_protected/record'
     | '/_protected/setup'
+    | '/_protected/dashboard/food'
     | '/_protected/dashboard/sleep'
     | '/api/auth/$'
     | '/api/cron/health-check'
@@ -201,6 +213,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProtectedDashboardIndexRouteImport
       parentRoute: typeof ProtectedRoute
     }
+    '/_protected/dashboard/food': {
+      id: '/_protected/dashboard/food'
+      path: '/dashboard/food'
+      fullPath: '/dashboard/food'
+      preLoaderRoute: typeof ProtectedDashboardFoodRouteImport
+      parentRoute: typeof ProtectedRoute
+    }
     '/_protected/dashboard/sleep': {
       id: '/_protected/dashboard/sleep'
       path: '/dashboard/sleep'
@@ -229,6 +248,7 @@ interface ProtectedRouteChildren {
   ProtectedHistoryRoute: typeof ProtectedHistoryRoute
   ProtectedRecordRoute: typeof ProtectedRecordRoute
   ProtectedSetupRoute: typeof ProtectedSetupRoute
+  ProtectedDashboardFoodRoute: typeof ProtectedDashboardFoodRoute
   ProtectedDashboardSleepRoute: typeof ProtectedDashboardSleepRoute
   ProtectedDashboardIndexRoute: typeof ProtectedDashboardIndexRoute
 }
@@ -237,6 +257,7 @@ const ProtectedRouteChildren: ProtectedRouteChildren = {
   ProtectedHistoryRoute: ProtectedHistoryRoute,
   ProtectedRecordRoute: ProtectedRecordRoute,
   ProtectedSetupRoute: ProtectedSetupRoute,
+  ProtectedDashboardFoodRoute: ProtectedDashboardFoodRoute,
   ProtectedDashboardSleepRoute: ProtectedDashboardSleepRoute,
   ProtectedDashboardIndexRoute: ProtectedDashboardIndexRoute,
 }
